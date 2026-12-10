@@ -3,6 +3,8 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase } from '../supabaseClient'; // Ajuste le chemin si besoin
 import { FaEnvelope } from 'react-icons/fa';
+import Logo from '../components/Logo.jsx';
+import { messageAuth } from '../utils/messagesAuth';
 
 const ForgotPasswordPage = () => {
   const [email, setEmail] = useState('');
@@ -19,7 +21,7 @@ const ForgotPasswordPage = () => {
     const domaineAutorise = "@actionlogement.fr"; //
 
     if (!email.toLowerCase().endsWith(domaineAutorise)) {
-      setError(`Erreur, renseignez un mail avec le domaine autorisé`);
+      setError('Renseignez votre adresse e-mail @actionlogement.fr.');
       return;
     }
     // -------------------------------
@@ -32,10 +34,10 @@ const ForgotPasswordPage = () => {
         redirectTo: `${globalThis.location.origin}/reset-password`,    });
 
     if (error) {
-      setError("Erreur : " + error.message);
+      setError(messageAuth(error));
     } else {
       // Message de succès générique (bonne pratique de sécurité pour ne pas révéler si un email existe ou non)
-      setMessage("Si ce compte existe, un email contenant les instructions a été envoyé.");
+      setMessage("Si ce compte existe, un e-mail contenant les instructions a été envoyé.");
       setEmail(''); // On vide le champ
     }
 
@@ -45,6 +47,7 @@ const ForgotPasswordPage = () => {
   return (
     <div className="login-container">
       <div className="login-card">
+        <Logo surFondSombre className="h-24 w-auto mx-auto mb-6" />
         <h1 className="login-title">Mot de passe oublié</h1>
         <p className="text-gray-400 text-sm mb-6 text-center">
           Entrez votre adresse e-mail pour recevoir un lien de réinitialisation.
@@ -61,13 +64,15 @@ const ForgotPasswordPage = () => {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               className="pl-10 p-2 w-full rounded-full bg-gray-800 text-gray-200 border border-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              placeholder="Votre e-mail"
+              placeholder="Adresse e-mail"
+              aria-label="Adresse e-mail"
+              autoComplete="username"
               required
             />
           </div>
 
           <button type="submit" className="login-button" disabled={loading}>
-            {loading ? 'Envoi en cours...' : 'Envoyer le lien'}
+            {loading ? 'Envoi en cours…' : 'Envoyer le lien'}
           </button>
 
           <div className="flex justify-center w-full mt-6">

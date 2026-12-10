@@ -4,6 +4,7 @@ import { useNavigate, Link } from 'react-router-dom'; // 👈 On ajoute l'import
 import { useAuth } from '../context/AuthContext.jsx';
 import { FaUser, FaLock } from 'react-icons/fa';
 import Logo from '../components/Logo.jsx';
+import { messageAuth } from '../utils/messagesAuth';
 
 const LoginPage = () => {
   const [email, setEmail] = useState('');
@@ -37,7 +38,7 @@ const LoginPage = () => {
       globalThis.location.reload();
       // La navigation vers '/' est gérée par useEffect ci-dessus
     } catch (err) {
-      setError(err.message);
+      setError(messageAuth(err));
     }
   };
 
@@ -45,7 +46,7 @@ const LoginPage = () => {
     <div className="login-container">
       <div className="login-card">
         <Logo surFondSombre className="h-24 w-auto mx-auto mb-6" />
-        <h1 className="login-title">User Login</h1>
+        <h1 className="login-title">Connexion</h1>
 
         {error && <div className="error-message">{error}</div>}
 
@@ -57,7 +58,9 @@ const LoginPage = () => {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               className="pl-10 p-2 w-full rounded-full bg-gray-800 text-gray-200 border border-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              placeholder="User Name"
+              placeholder="Adresse e-mail"
+              aria-label="Adresse e-mail"
+              autoComplete="username"
               required
             />
           </div>
@@ -68,7 +71,9 @@ const LoginPage = () => {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               className="pl-10 p-2 w-full rounded-full bg-gray-800 text-gray-200 border border-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              placeholder="Password"
+              placeholder="Mot de passe"
+              aria-label="Mot de passe"
+              autoComplete="current-password"
               required
             />
           </div>
@@ -85,7 +90,7 @@ const LoginPage = () => {
           {/* ------------------------------------------------ */}
 
           <button type="submit" className="login-button" disabled={loading}>
-            {loading ? 'Connexion en cours...' : 'Login'}
+            {loading ? 'Connexion en cours…' : 'Se connecter'}
           </button>
         </form>
       </div>
