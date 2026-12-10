@@ -64,14 +64,21 @@ select * from (values
         and tgname in ('journaliser_rapport', 'journaliser_commentaire', 'journal_ajout', 'journal_modification', 'journal_suppression'))::text || ' / 44', '44 / 44',
      (select count(*) from pg_trigger where not tgisinternal
         and tgname in ('journaliser_rapport', 'journaliser_commentaire', 'journal_ajout', 'journal_modification', 'journal_suppression')) = 44),
+  ('Rôles en liste déroulante (types énumérés)',
+     (select string_agg(attname || ' : ' || format_type(atttypid, atttypmod), ', ' order by attname) from pg_attribute
+       where attrelid = 'public.users'::regclass and attname in ('role', 'role_registre')),
+     'role : role_declarations, role_registre : role_registre',
+     (select count(*) from pg_attribute where attrelid = 'public.users'::regclass
+        and ((attname = 'role' and atttypid = to_regtype('public.role_declarations'))
+          or (attname = 'role_registre' and atttypid = to_regtype('public.role_registre')))) = 2),
   ('info : comptes hors domaine @actionlogement.fr',
      coalesce((select string_agg(email, ', ') from public.users where lower(email) !~ '@actionlogement\.fr$'), 'aucun'), 'aucun (sinon à supprimer)',
      true),
   ('info : comptes par rôle (incidents)',
-     (select string_agg(role || ' : ' || n, ', ' order by role) from (select role, count(*) n from public.users group by role) r), '-',
+     (select string_agg(coalesce(role::text, 'aucun') || ' : ' || n, ', ' order by role) from (select role, count(*) n from public.users group by role) r), '-',
      true),
   ('info : comptes par rôle sur le registre',
-     (select string_agg(coalesce(role_registre, 'aucun accès') || ' : ' || n, ', ' order by role_registre)
+     (select string_agg(coalesce(role_registre::text, 'aucun accès') || ' : ' || n, ', ' order by role_registre)
       from (select role_registre, count(*) n from public.users group by role_registre) r), '-',
      true)
 ) as v(controle, resultat, attendu, ok);
