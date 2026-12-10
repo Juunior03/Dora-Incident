@@ -3,6 +3,8 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../supabaseClient'; // Ajuste le chemin si besoin
 import { FaLock } from 'react-icons/fa';
+import Logo from '../components/Logo.jsx';
+import { messageAuth } from '../utils/messagesAuth';
 
 const ResetPasswordPage = () => {
   const [newPassword, setNewPassword] = useState('');
@@ -48,9 +50,9 @@ const ResetPasswordPage = () => {
     });
 
     if (error) {
-      setError("Erreur lors de la mise à jour : " + error.message);
+      setError(messageAuth(error));
     } else {
-      setMessage("Votre mot de passe a été mis à jour avec succès ! Redirection...");
+      setMessage("Votre mot de passe a été mis à jour. Redirection vers la connexion…");
       // Redirection vers la page de login après 3 secondes
       setTimeout(() => navigate('/login'), 3000);
     }
@@ -60,6 +62,7 @@ const ResetPasswordPage = () => {
   return (
     <div className="login-container">
       <div className="login-card">
+        <Logo surFondSombre className="h-24 w-auto mx-auto mb-6" />
         <h1 className="login-title">Nouveau mot de passe</h1>
 
         {error && <div className="error-message" style={{color: 'red'}}>{error}</div>}
@@ -74,11 +77,13 @@ const ResetPasswordPage = () => {
               onChange={(e) => setNewPassword(e.target.value)}
               className="pl-10 p-2 w-full rounded-full bg-gray-800 text-gray-200 border border-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
               placeholder="Nouveau mot de passe"
+              aria-label="Nouveau mot de passe"
+              autoComplete="new-password"
               required
             />
           </div>
           <button type="submit" className="login-button" disabled={loading}>
-            {loading ? 'Mise à jour...' : 'Confirmer'}
+            {loading ? 'Mise à jour…' : 'Confirmer'}
           </button>
         </form>
       </div>

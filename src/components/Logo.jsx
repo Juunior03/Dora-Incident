@@ -3,10 +3,11 @@
 import { useId } from 'react';
 import PropTypes from 'prop-types';
 
-const MARINE = 'fill-[#1B3A6B] dark:fill-[#E6EEF8]';
 const CIEL = 'fill-[#7DB3DF]';
 
-export default function Logo({ className = '' }) {
+// surFondSombre : version claire quel que soit le thème (page de connexion, toujours sombre)
+export default function Logo({ className = '', surFondSombre = false }) {
+  const MARINE = surFondSombre ? 'fill-[#E6EEF8]' : 'fill-[#1B3A6B] dark:fill-[#E6EEF8]';
   const masque = `logo-${useId().replace(/:/g, '')}`;
   return (
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="288 140 448 418" role="img" aria-label="DORA" className={className}>
@@ -26,4 +27,4 @@ export default function Logo({ className = '' }) {
   );
 }
 
-Logo.propTypes = { className: PropTypes.string };
+Logo.propTypes = { className: PropTypes.string, surFondSombre: PropTypes.bool };
