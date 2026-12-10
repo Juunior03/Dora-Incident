@@ -3,6 +3,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom'; // 👈 On ajoute l'import de 'Link'
 import { useAuth } from '../context/AuthContext.jsx';
 import { FaUser, FaLock } from 'react-icons/fa';
+import Logo from '../components/Logo.jsx';
 
 const LoginPage = () => {
   const [email, setEmail] = useState('');
@@ -43,6 +44,7 @@ const LoginPage = () => {
   return (
     <div className="login-container">
       <div className="login-card">
+        <Logo surFondSombre className="h-24 w-auto mx-auto mb-6" />
         <h1 className="login-title">User Login</h1>
 
         {error && <div className="error-message">{error}</div>}
