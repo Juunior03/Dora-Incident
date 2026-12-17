@@ -56,7 +56,8 @@ export default function ExportAcpr({ onOuvrirRapport }) {
     (async () => {
       const [t, a] = await Promise.all([
         supabase.from('ri_teneur_registre').select('*').maybeSingle(),
-        supabase.rpc('ri_anomalies'),
+        // Nombre exact calculé par la base (l'API ne renvoie que 1 000 lignes par requête)
+        supabase.rpc('ri_anomalies', {}, { count: 'exact', head: true }).eq('gravite', 'bloquant'),
       ]);
       if (t.error) {
         setErreur(messageErreur(t.error));
@@ -66,7 +67,7 @@ export default function ExportAcpr({ onOuvrirRapport }) {
       setTeneur(t.data);
       if (t.data?.pays) setParametres((p) => ({ ...p, paysAutorite: t.data.pays }));
       // Rapport indisponible (migration non appliquée) : on n'empêche pas l'export
-      setBloquants(a.error ? null : a.data.filter((x) => x.gravite === 'bloquant').length);
+      setBloquants(a.error ? null : a.count);
     })();
   }, []);
 

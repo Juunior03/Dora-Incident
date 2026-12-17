@@ -31,6 +31,9 @@ async function chargerNoms() {
 }
 const referenceLisible = (ref, noms) => (ref ? ref.split(' / ').map((part) => noms.get(part) ?? part).join(' · ') : '—');
 const ORDRE = { bloquant: 1, avertissement: 2, information: 3 };
+// L'API renvoie au plus 1 000 lignes par requête : le nombre exact de chaque gravité est demandé à la base
+const LIMITE_API = 1000;
+const nombre = (n) => n.toLocaleString('fr-FR');
 
 function messageErreurRapport(error) {
   const texte = `${error.message || ''} ${error.details || ''}`;
@@ -45,6 +48,7 @@ function messageErreurRapport(error) {
 
 export default function RapportAnomalies({ onNaviguer }) {
   const [anomaliesBase, setAnomaliesBase] = useState([]);
+  const [totauxBase, setTotauxBase] = useState({});
   const [anomaliesLei, setAnomaliesLei] = useState([]);
   const [chargement, setChargement] = useState(true);
   const [erreur, setErreur] = useState('');
@@ -55,13 +59,21 @@ export default function RapportAnomalies({ onNaviguer }) {
   const analyser = useCallback(async () => {
     setChargement(true);
     setErreur('');
-    const [{ data, error }, n] = await Promise.all([supabase.rpc('ri_anomalies'), chargerNoms()]);
+    // Une requête par gravité : chacune renvoie ses 1 000 premières lignes et son nombre exact
+    const gravites = Object.keys(GRAVITES);
+    const [resultats, n] = await Promise.all([
+      Promise.all(gravites.map((g) => supabase.rpc('ri_anomalies', {}, { count: 'exact' }).eq('gravite', g))),
+      chargerNoms(),
+    ]);
     setNoms(n);
-    if (error) {
-      setErreur(messageErreurRapport(error));
+    const echec = resultats.find((r) => r.error);
+    if (echec) {
+      setErreur(messageErreurRapport(echec.error));
       setAnomaliesBase([]);
+      setTotauxBase({});
     } else {
-      setAnomaliesBase(data || []);
+      setAnomaliesBase(resultats.flatMap((r) => r.data || []));
+      setTotauxBase(Object.fromEntries(gravites.map((g, i) => [g, resultats[i].count ?? (resultats[i].data || []).length])));
     }
     setChargement(false);
   }, []);
@@ -99,9 +111,12 @@ export default function RapportAnomalies({ onNaviguer }) {
     [anomaliesBase, anomaliesLei],
   );
   const compteurs = useMemo(
-    () => Object.fromEntries(Object.keys(GRAVITES).map((g) => [g, toutes.filter((a) => a.gravite === g).length])),
-    [toutes],
+    () => Object.fromEntries(Object.keys(GRAVITES).map((g) => [g,
+      (totauxBase[g] ?? 0) + anomaliesLei.filter((a) => a.gravite === g).length])),
+    [totauxBase, anomaliesLei],
   );
+  const total = Object.values(compteurs).reduce((s, n) => s + n, 0);
+  const nonAffichees = total - toutes.length;
   const affichees = filtre ? toutes.filter((a) => a.gravite === filtre) : toutes;
 
   return (
@@ -156,11 +171,11 @@ export default function RapportAnomalies({ onNaviguer }) {
       {!chargement && !erreur && (
         <div className="flex flex-wrap gap-2 mb-2">
           <button onClick={() => setFiltre('')} className={`px-3 py-1 rounded-full text-sm ${filtre === '' ? 'ring-2 ring-indigo-500' : ''} bg-gray-100 dark:bg-gray-800`}>
-            Toutes ({toutes.length})
+            Toutes ({nombre(total)})
           </button>
           {Object.entries(GRAVITES).map(([cle, g]) => (
             <button key={cle} onClick={() => setFiltre(cle)} className={`px-3 py-1 rounded-full text-sm ${g.classes} ${filtre === cle ? 'ring-2 ring-indigo-500' : ''}`}>
-              {g.label} ({compteurs[cle]})
+              {g.label} ({nombre(compteurs[cle])})
             </button>
           ))}
         </div>
@@ -171,6 +186,13 @@ export default function RapportAnomalies({ onNaviguer }) {
             <li key={cle}><span className="font-medium">{g.label}</span> : {g.sens}.</li>
           ))}
         </ul>
+      )}
+
+      {!chargement && !erreur && nonAffichees > 0 && (
+        <div className="mb-4 p-3 rounded-lg bg-orange-50 dark:bg-orange-900/30 text-orange-800 dark:text-orange-200 text-sm">
+          Le registre compte {nombre(total)} anomalies : {nombre(toutes.length)} sont affichées
+          ({nombre(LIMITE_API)} au plus par gravité). Corrigez-les puis relancez l'analyse pour afficher les suivantes.
+        </div>
       )}
 
       {chargement ? (
