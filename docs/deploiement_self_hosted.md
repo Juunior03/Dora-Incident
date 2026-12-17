@@ -43,8 +43,16 @@ registre et leurs données.
 |---|---|---|
 | `DISABLE_SIGNUP` | `true` | Les comptes sont créés par un administrateur (Studio > Authentication > Add user / Invite). Sans cela, n'importe qui disposant de l'URL et de la clé publique peut appeler l'API d'inscription. |
 | `ENABLE_EMAIL_AUTOCONFIRM` | `false` | L'adresse doit être confirmée. |
-| `SITE_URL` / `ADDITIONAL_REDIRECT_URLS` | URL de l'application | Liens de réinitialisation du mot de passe. |
+| `SITE_URL` | URL de l'application, ex. `https://dora.example.fr` | Adresse de repli des liens envoyés par e-mail. La valeur d'exemple de Supabase (`http://localhost:3000`) envoie l'utilisateur sur « localhost a refusé de se connecter ». |
+| `ADDITIONAL_REDIRECT_URLS` | `https://dora.example.fr/reset-password` | Adresses vers lesquelles Supabase accepte de rediriger. L'application demande `/reset-password` : si elle n'est pas dans cette liste, Supabase renvoie vers `SITE_URL`. Plusieurs adresses : séparées par des virgules. |
+| `API_EXTERNAL_URL` | URL publique de l'API Supabase, ex. `https://supabase.example.fr` | Adresse du lien contenu dans l'e-mail (`…/auth/v1/verify?token=…`). Elle doit être joignable depuis le poste de l'utilisateur. |
 | `JWT_SECRET`, `ANON_KEY`, `SERVICE_ROLE_KEY`, `POSTGRES_PASSWORD`, `DASHBOARD_PASSWORD` | valeurs propres à l'installation | Ne jamais garder les valeurs d'exemple de Supabase. |
+
+Après une modification du fichier `.env`, recréer le conteneur d'authentification pour qu'il la prenne en compte :
+`docker compose up -d auth` (dans le dossier `docker` du self-hosted). Un simple redémarrage ne relit pas le fichier.
+
+Test : « Mot de passe oublié » sur l'application, puis le lien reçu doit ouvrir la page « Nouveau mot de passe » de l'application.
+Un lien demandé avant la correction garde l'ancienne adresse : en demander un nouveau.
 
 Le Studio ne doit être accessible que depuis le réseau d'administration.
 
