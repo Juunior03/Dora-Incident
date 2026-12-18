@@ -55,25 +55,42 @@ export default function RapportAnomalies({ onNaviguer }) {
   const [filtre, setFiltre] = useState('');
   const [gleif, setGleif] = useState({ etat: 'jamais' }); // jamais | encours | fait | erreur
   const [noms, setNoms] = useState(new Map());
+  // Deux listes séparées : anomalies de ce qui est dans le registre, lignes d'import en attente
+  // Onglet mémorisé pour la session : on le retrouve en revenant au rapport après « Compléter la ligne »
+  const [vue, setVueEtat] = useState(() => {
+    try { return sessionStorage.getItem('dora-anomalies-vue') === 'attente' ? 'attente' : 'registre'; } catch { return 'registre'; }
+  });
+  const setVue = (v) => {
+    setVueEtat(v);
+    try { sessionStorage.setItem('dora-anomalies-vue', v); } catch { /* stockage indisponible */ }
+  };
+  const [enAttente, setEnAttente] = useState([]);
+  const [totalEnAttente, setTotalEnAttente] = useState(0);
 
   const analyser = useCallback(async () => {
     setChargement(true);
     setErreur('');
-    // Une requête par gravité : chacune renvoie ses 1 000 premières lignes et son nombre exact
+    // Registre : une requête par gravité ; lignes en attente (rejet_id renseigné) : une requête à part.
+    // Chacune renvoie ses 1 000 premières lignes et son nombre exact.
     const gravites = Object.keys(GRAVITES);
-    const [resultats, n] = await Promise.all([
-      Promise.all(gravites.map((g) => supabase.rpc('ri_anomalies', {}, { count: 'exact' }).eq('gravite', g))),
+    const [resultats, attente, n] = await Promise.all([
+      Promise.all(gravites.map((g) => supabase.rpc('ri_anomalies', {}, { count: 'exact' }).eq('gravite', g).is('rejet_id', null))),
+      supabase.rpc('ri_anomalies', {}, { count: 'exact' }).not('rejet_id', 'is', null),
       chargerNoms(),
     ]);
     setNoms(n);
-    const echec = resultats.find((r) => r.error);
+    const echec = [...resultats, attente].find((r) => r.error);
     if (echec) {
       setErreur(messageErreurRapport(echec.error));
       setAnomaliesBase([]);
       setTotauxBase({});
+      setEnAttente([]);
+      setTotalEnAttente(0);
     } else {
       setAnomaliesBase(resultats.flatMap((r) => r.data || []));
       setTotauxBase(Object.fromEntries(gravites.map((g, i) => [g, resultats[i].count ?? (resultats[i].data || []).length])));
+      setEnAttente(attente.data || []);
+      setTotalEnAttente(attente.count ?? (attente.data || []).length);
     }
     setChargement(false);
   }, []);
@@ -83,6 +100,7 @@ export default function RapportAnomalies({ onNaviguer }) {
   }, [analyser]);
 
   const verifierGleif = async () => {
+    setVue('registre');
     setGleif({ etat: 'encours' });
     try {
       const refs = await collecterLei();
@@ -119,6 +137,45 @@ export default function RapportAnomalies({ onNaviguer }) {
   const nonAffichees = total - toutes.length;
   const affichees = filtre ? toutes.filter((a) => a.gravite === filtre) : toutes;
 
+  const tableauAnomalies = (liste) => (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="text-left border-b dark:border-gray-700">
+            <th className="py-2 pr-4 font-medium">Gravité</th>
+            <th className="py-2 pr-4 font-medium">Champ concerné</th>
+            <th className="py-2 pr-4 font-medium">Ligne concernée</th>
+            <th className="py-2 pr-4 font-medium">Anomalie</th>
+            <th className="py-2" />
+          </tr>
+        </thead>
+        <tbody>
+          {liste.map((a) => (
+            <tr key={a.rejet_id || `${a.source || 'base'}|${a.modele}|${a.colonne}|${a.reference}|${a.message}`} className="border-b dark:border-gray-800 align-top">
+              <td className="py-2 pr-4">
+                <span className={`px-2 py-0.5 rounded-full text-xs whitespace-nowrap ${GRAVITES[a.gravite].classes}`}>{GRAVITES[a.gravite].label}</span>
+              </td>
+              <td className="py-2 pr-4 text-xs">
+                <span className="font-medium">{libelleColonne(a.modele, a.colonne) ?? codeColonne(a.modele, a.colonne)}</span>
+                <span className="block opacity-50 whitespace-nowrap">{codeColonne(a.modele, a.colonne)}</span>
+                {a.source && <span className="block opacity-60">{a.source}</span>}
+              </td>
+              <td className="py-2 pr-4 text-xs break-words" title={a.reference || undefined}>{referenceLisible(a.reference, noms)}</td>
+              <td className="py-2 pr-4">{a.message}</td>
+              <td className="py-2 text-right">
+                {a.section && (
+                  <button onClick={() => onNaviguer(a.section, a)} className="px-3 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 whitespace-nowrap">
+                    {a.rejet_id ? 'Compléter la ligne' : 'Aller au tableau'}
+                  </button>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+
   return (
     <div>
       <div className="flex items-start justify-between gap-4 mb-4">
@@ -142,102 +199,104 @@ export default function RapportAnomalies({ onNaviguer }) {
       {erreur && (
         <div className="mb-4 p-3 rounded-lg bg-red-50 dark:bg-red-900/30 text-red-700 dark:text-red-300 text-sm">{erreur}</div>
       )}
-      {gleif.etat === 'erreur' && (
-        <div className="mb-4 p-3 rounded-lg bg-yellow-50 dark:bg-yellow-900/30 text-yellow-800 dark:text-yellow-200 text-sm">{gleif.message}</div>
-      )}
-      {gleif.etat === 'fait' && (
-        <div className={`mb-4 p-3 rounded-lg text-sm ${
-          gleif.nombre === 0
-            ? 'bg-gray-100 dark:bg-gray-800'
-            : gleif.problemes === 0
-              ? 'bg-green-50 dark:bg-green-900/30 text-green-800 dark:text-green-200'
-              : 'bg-orange-50 dark:bg-orange-900/30 text-orange-800 dark:text-orange-200'
-        }`}>
-          <p className="font-medium">
-            {gleif.nombre === 0 && 'Vérification GLEIF : aucun LEI à vérifier pour le moment.'}
-            {gleif.nombre > 0 && gleif.problemes === 0
-              && `Vérification GLEIF : les ${gleif.nombre} LEI du registre sont valides et actifs.`}
-            {gleif.nombre > 0 && gleif.problemes > 0
-              && `Vérification GLEIF : ${gleif.problemes} problème(s) sur ${gleif.nombre} LEI vérifiés, listés ci-dessous avec la mention « GLEIF ».`}
-          </p>
-          <p className="text-xs opacity-80 mt-1">
-            {gleif.nombre === 0
-              ? "Renseignez d'abord l'entité tenant le registre, les entités et les prestataires identifiés par un LEI."
-              : `Vérifié le ${gleif.date.toLocaleString('fr-FR')} auprès de la base publique du GLEIF.`}
-          </p>
-        </div>
-      )}
-
       {!chargement && !erreur && (
-        <div className="flex flex-wrap gap-2 mb-2">
-          <button onClick={() => setFiltre('')} className={`px-3 py-1 rounded-full text-sm ${filtre === '' ? 'ring-2 ring-indigo-500' : ''} bg-gray-100 dark:bg-gray-800`}>
-            Toutes ({nombre(total)})
-          </button>
-          {Object.entries(GRAVITES).map(([cle, g]) => (
-            <button key={cle} onClick={() => setFiltre(cle)} className={`px-3 py-1 rounded-full text-sm ${g.classes} ${filtre === cle ? 'ring-2 ring-indigo-500' : ''}`}>
-              {g.label} ({nombre(compteurs[cle])})
+        <div role="tablist" aria-label="Contenu du rapport" className="flex gap-1 mb-4 border-b dark:border-gray-700">
+          {[
+            ['registre', 'Anomalies du registre', total],
+            ['attente', 'Lignes en attente d’import', totalEnAttente],
+          ].map(([cle, libelle, n]) => (
+            <button key={cle} type="button" role="tab" aria-selected={vue === cle} onClick={() => setVue(cle)}
+              className={`px-4 py-2 -mb-px border-b-2 text-sm transition-colors ${
+                vue === cle ? 'border-indigo-600 text-indigo-700 dark:text-indigo-300 font-medium' : 'border-transparent opacity-70 hover:opacity-100'
+              }`}>
+              {libelle}
+              <span className={`ml-2 px-2 py-0.5 rounded-full text-xs ${
+                cle === 'attente' && n > 0 ? 'bg-orange-100 text-orange-800 dark:bg-orange-900/40 dark:text-orange-200' : 'bg-gray-100 dark:bg-gray-800'
+              }`}>{nombre(n)}</span>
             </button>
           ))}
         </div>
       )}
-      {!chargement && !erreur && (
-        <ul className="mb-4 text-xs opacity-80 space-y-0.5">
-          {Object.entries(GRAVITES).map(([cle, g]) => (
-            <li key={cle}><span className="font-medium">{g.label}</span> : {g.sens}.</li>
-          ))}
-        </ul>
+
+      {chargement && <p className="text-sm opacity-70">Analyse du registre…</p>}
+
+      {!chargement && !erreur && vue === 'registre' && (
+        <>
+          {gleif.etat === 'erreur' && (
+            <div className="mb-4 p-3 rounded-lg bg-yellow-50 dark:bg-yellow-900/30 text-yellow-800 dark:text-yellow-200 text-sm">{gleif.message}</div>
+          )}
+          {gleif.etat === 'fait' && (
+            <div className={`mb-4 p-3 rounded-lg text-sm ${
+              gleif.nombre === 0
+                ? 'bg-gray-100 dark:bg-gray-800'
+                : gleif.problemes === 0
+                  ? 'bg-green-50 dark:bg-green-900/30 text-green-800 dark:text-green-200'
+                  : 'bg-orange-50 dark:bg-orange-900/30 text-orange-800 dark:text-orange-200'
+            }`}>
+              <p className="font-medium">
+                {gleif.nombre === 0 && 'Vérification GLEIF : aucun LEI à vérifier pour le moment.'}
+                {gleif.nombre > 0 && gleif.problemes === 0
+                  && `Vérification GLEIF : les ${gleif.nombre} LEI du registre sont valides et actifs.`}
+                {gleif.nombre > 0 && gleif.problemes > 0
+                  && `Vérification GLEIF : ${gleif.problemes} problème(s) sur ${gleif.nombre} LEI vérifiés, listés ci-dessous avec la mention « GLEIF ».`}
+              </p>
+              <p className="text-xs opacity-80 mt-1">
+                {gleif.nombre === 0
+                  ? "Renseignez d'abord l'entité tenant le registre, les entités et les prestataires identifiés par un LEI."
+                  : `Vérifié le ${gleif.date.toLocaleString('fr-FR')} auprès de la base publique du GLEIF.`}
+              </p>
+            </div>
+          )}
+
+          <div className="flex flex-wrap gap-2 mb-2">
+            <button onClick={() => setFiltre('')} className={`px-3 py-1 rounded-full text-sm ${filtre === '' ? 'ring-2 ring-indigo-500' : ''} bg-gray-100 dark:bg-gray-800`}>
+              Toutes ({nombre(total)})
+            </button>
+            {Object.entries(GRAVITES).map(([cle, g]) => (
+              <button key={cle} onClick={() => setFiltre(cle)} className={`px-3 py-1 rounded-full text-sm ${g.classes} ${filtre === cle ? 'ring-2 ring-indigo-500' : ''}`}>
+                {g.label} ({nombre(compteurs[cle])})
+              </button>
+            ))}
+          </div>
+          <ul className="mb-4 text-xs opacity-80 space-y-0.5">
+            {Object.entries(GRAVITES).map(([cle, g]) => (
+              <li key={cle}><span className="font-medium">{g.label}</span> : {g.sens}.</li>
+            ))}
+          </ul>
+          {nonAffichees > 0 && (
+            <div className="mb-4 p-3 rounded-lg bg-orange-50 dark:bg-orange-900/30 text-orange-800 dark:text-orange-200 text-sm">
+              Le registre compte {nombre(total)} anomalies : {nombre(toutes.length)} sont affichées
+              ({nombre(LIMITE_API)} au plus par gravité). Corrigez-les puis relancez l'analyse pour afficher les suivantes.
+            </div>
+          )}
+          {toutes.length === 0 ? (
+            <p className="p-4 rounded-lg bg-green-50 dark:bg-green-900/30 text-green-800 dark:text-green-200 text-sm">
+              Aucune anomalie dans le registre.{gleif.etat !== 'fait' && ' Pensez à vérifier aussi les LEI auprès du GLEIF.'}
+            </p>
+          ) : tableauAnomalies(affichees)}
+        </>
       )}
 
-      {!chargement && !erreur && nonAffichees > 0 && (
-        <div className="mb-4 p-3 rounded-lg bg-orange-50 dark:bg-orange-900/30 text-orange-800 dark:text-orange-200 text-sm">
-          Le registre compte {nombre(total)} anomalies : {nombre(toutes.length)} sont affichées
-          ({nombre(LIMITE_API)} au plus par gravité). Corrigez-les puis relancez l'analyse pour afficher les suivantes.
-        </div>
-      )}
-
-      {chargement ? (
-        <p className="text-sm opacity-70">Analyse du registre…</p>
-      ) : !erreur && toutes.length === 0 ? (
-        <p className="p-4 rounded-lg bg-green-50 dark:bg-green-900/30 text-green-800 dark:text-green-200 text-sm">
-          Aucune anomalie détectée.{gleif.etat !== 'fait' && ' Pensez à vérifier aussi les LEI auprès du GLEIF.'}
-        </p>
-      ) : !erreur && (
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="text-left border-b dark:border-gray-700">
-                <th className="py-2 pr-4 font-medium">Gravité</th>
-                <th className="py-2 pr-4 font-medium">Champ concerné</th>
-                <th className="py-2 pr-4 font-medium">Ligne concernée</th>
-                <th className="py-2 pr-4 font-medium">Anomalie</th>
-                <th className="py-2" />
-              </tr>
-            </thead>
-            <tbody>
-              {affichees.map((a) => (
-                <tr key={a.rejet_id || `${a.source || 'base'}|${a.modele}|${a.colonne}|${a.reference}|${a.message}`} className="border-b dark:border-gray-800 align-top">
-                  <td className="py-2 pr-4">
-                    <span className={`px-2 py-0.5 rounded-full text-xs whitespace-nowrap ${GRAVITES[a.gravite].classes}`}>{GRAVITES[a.gravite].label}</span>
-                  </td>
-                  <td className="py-2 pr-4 text-xs">
-                    <span className="font-medium">{libelleColonne(a.modele, a.colonne) ?? codeColonne(a.modele, a.colonne)}</span>
-                    <span className="block opacity-50 whitespace-nowrap">{codeColonne(a.modele, a.colonne)}</span>
-                    {a.source && <span className="block opacity-60">{a.source}</span>}
-                  </td>
-                  <td className="py-2 pr-4 text-xs break-words" title={a.reference || undefined}>{referenceLisible(a.reference, noms)}</td>
-                  <td className="py-2 pr-4">{a.message}</td>
-                  <td className="py-2 text-right">
-                    {a.section && (
-                      <button onClick={() => onNaviguer(a.section, a)} className="px-3 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 whitespace-nowrap">
-                        {a.rejet_id ? 'Compléter la ligne' : 'Aller au tableau'}
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+      {!chargement && !erreur && vue === 'attente' && (
+        <>
+          <p className="mb-4 text-sm opacity-80">
+            Lignes de vos fichiers Excel qui n'ont pas pu entrer dans le registre (valeur illisible, champ
+            obligatoire vide, prestataire ou contrat inconnu…). Elles ne figurent dans aucun tableau tant
+            qu'elles ne sont pas complétées, et bloquent l'export pour l'ACPR. Ouvrez chacune pour la
+            compléter et l'enregistrer, ou l'écarter.
+          </p>
+          {totalEnAttente > enAttente.length && (
+            <div className="mb-4 p-3 rounded-lg bg-orange-50 dark:bg-orange-900/30 text-orange-800 dark:text-orange-200 text-sm">
+              {nombre(totalEnAttente)} lignes en attente : les {nombre(enAttente.length)} premières sont affichées.
+              Traitez-les puis relancez l'analyse pour afficher les suivantes.
+            </div>
+          )}
+          {enAttente.length === 0 ? (
+            <p className="p-4 rounded-lg bg-green-50 dark:bg-green-900/30 text-green-800 dark:text-green-200 text-sm">
+              Aucune ligne importée en attente.
+            </p>
+          ) : tableauAnomalies(enAttente)}
+        </>
       )}
     </div>
   );
