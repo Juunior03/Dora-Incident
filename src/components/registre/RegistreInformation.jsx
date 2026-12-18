@@ -189,13 +189,19 @@ function EditeurSection({ section, lectureSeule, onChangement, anomalie, onRetou
   const [fkOptions, setFkOptions] = useState({});
   const [edition, setEdition] = useState(null); // { original: ligne|null, valeurs }
   const [enregistrement, setEnregistrement] = useState(false);
+  // Lignes importées en attente pour ce tableau (ri_import_rejets) : elles n'y figurent pas encore
+  const [enAttente, setEnAttente] = useState(0);
+  const compterEnAttente = useCallback(async () => {
+    const { count, error } = await supabase.from('ri_import_rejets').select('*', { count: 'exact', head: true }).eq('section', section.key);
+    setEnAttente(error ? 0 : count ?? 0);
+  }, [section]);
 
   const champsFk = useMemo(() => section.fields.filter((f) => f.type === 'fk'), [section]);
 
   const charger = useCallback(async () => {
     setChargement(true);
     setErreur('');
-    const { data, error } = await supabase.from(section.table).select('*');
+    const [{ data, error }] = await Promise.all([supabase.from(section.table).select('*'), compterEnAttente()]);
     if (error) {
       setErreur(messageErreur(error));
       setLignes([]);
@@ -210,7 +216,7 @@ function EditeurSection({ section, lectureSeule, onChangement, anomalie, onRetou
     }
     setFkOptions(options);
     setChargement(false);
-  }, [section, champsFk]);
+  }, [section, champsFk, compterEnAttente]);
 
   useEffect(() => {
     setEdition(null);
@@ -244,6 +250,10 @@ function EditeurSection({ section, lectureSeule, onChangement, anomalie, onRetou
   const retirerRejet = async () => {
     const { error } = await supabase.from('ri_import_rejets').delete().eq('id', anomalie.rejet_id);
     if (error) setErreur(messageErreur(error));
+    else {
+      compterEnAttente();
+      onChangement();
+    }
     return !error;
   };
 
@@ -253,6 +263,18 @@ function EditeurSection({ section, lectureSeule, onChangement, anomalie, onRetou
       setEdition(null);
       setRejetTraite('ecarte');
     }
+  };
+
+  const ecarterTousRejets = async () => {
+    const texte = enAttente > 1 ? `les ${enAttente} lignes importées en attente` : 'la ligne importée en attente';
+    if (!globalThis.confirm(`Écarter définitivement ${texte} pour « ${section.title} » ? Leurs valeurs ne seront pas reprises dans le registre ; il faudra les réimporter pour les récupérer.`)) return;
+    const { error } = await supabase.from('ri_import_rejets').delete().eq('section', section.key);
+    if (error) {
+      setErreur(messageErreur(error));
+      return;
+    }
+    setEnAttente(0);
+    onChangement();
   };
 
   const ouvrirLigneManquante = () => {
@@ -346,6 +368,27 @@ function EditeurSection({ section, lectureSeule, onChangement, anomalie, onRetou
           </button>
         )}
       </div>
+
+      {!chargement && enAttente > 0 && !anomalie && (
+        <div className="mb-4 p-3 rounded-lg bg-orange-50 dark:bg-orange-900/30 text-orange-900 dark:text-orange-100 text-sm flex flex-wrap items-center justify-between gap-3">
+          <span>
+            {enAttente > 1 ? `${enAttente} lignes importées sont en attente` : '1 ligne importée est en attente'} pour ce tableau :
+            {enAttente > 1 ? ' elles n’y figurent pas encore et restent' : ' elle n’y figure pas encore et reste'} signalée{enAttente > 1 ? 's' : ''} comme anomalie{enAttente > 1 ? 's' : ''} bloquante{enAttente > 1 ? 's' : ''}.
+          </span>
+          <span className="flex gap-2 shrink-0">
+            {onRetourRapport && (
+              <button onClick={onRetourRapport} className="px-3 py-1 rounded-lg bg-white/70 dark:bg-gray-800 hover:bg-white">
+                Voir dans le rapport
+              </button>
+            )}
+            {!lectureSeule && (
+              <button onClick={ecarterTousRejets} className="px-3 py-1 rounded-lg bg-red-100 dark:bg-red-900/40 text-red-800 dark:text-red-200 hover:bg-red-200">
+                Écarter toutes
+              </button>
+            )}
+          </span>
+        </div>
+      )}
 
       {anomalie && rejetTraite && (
         <div className="mb-4 p-3 rounded-lg bg-green-50 dark:bg-green-900/30 text-green-800 dark:text-green-200 text-sm flex justify-between items-start gap-4">
@@ -515,6 +558,7 @@ export default function RegistreInformation({ roleRegistre }) {
     if (globalThis.location.hash !== cible) globalThis.history.replaceState(null, '', cible);
   }, [active]);
   const [compteurs, setCompteurs] = useState({});
+  const [enAttente, setEnAttente] = useState({});
   const [anomalieCible, setAnomalieCible] = useState(null);
   const lectureSeule = roleRegistre !== 'gestionnaire';
 
@@ -524,10 +568,12 @@ export default function RegistreInformation({ roleRegistre }) {
   };
 
   const chargerCompteurs = useCallback(async () => {
-    const resultats = await Promise.all(
-      SECTIONS.map((s) => supabase.from(s.table).select('*', { count: 'exact', head: true })),
-    );
+    const [resultats, attente] = await Promise.all([
+      Promise.all(SECTIONS.map((s) => supabase.from(s.table).select('*', { count: 'exact', head: true }))),
+      Promise.all(SECTIONS.map((s) => supabase.from('ri_import_rejets').select('*', { count: 'exact', head: true }).eq('section', s.key))),
+    ]);
     setCompteurs(Object.fromEntries(SECTIONS.map((s, i) => [s.key, resultats[i].count ?? null])));
+    setEnAttente(Object.fromEntries(SECTIONS.map((s, i) => [s.key, attente[i].error ? 0 : attente[i].count ?? 0])));
   }, []);
 
   useEffect(() => {
@@ -584,9 +630,16 @@ export default function RegistreInformation({ roleRegistre }) {
                     <span className="block">{s.title}</span>
                     <span className="block text-xs opacity-50">{s.code}</span>
                   </span>
-                  {compteurs[s.key] !== undefined && compteurs[s.key] !== null && (
-                    <span className="text-xs opacity-60 self-center">{compteurs[s.key]}</span>
-                  )}
+                  <span className="text-xs self-center text-right">
+                    {compteurs[s.key] !== undefined && compteurs[s.key] !== null && (
+                      <span className="block opacity-60">{compteurs[s.key]}</span>
+                    )}
+                    {enAttente[s.key] > 0 && (
+                      <span className="block whitespace-nowrap text-orange-700 dark:text-orange-300" title="Lignes importées en attente de correction">
+                        {enAttente[s.key]} en attente
+                      </span>
+                    )}
+                  </span>
                 </button>
               </li>
             ))}
