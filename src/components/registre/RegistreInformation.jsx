@@ -4,7 +4,7 @@ import PropTypes from 'prop-types';
 import { supabase } from '../../supabaseClient';
 import { SECTIONS } from './registreConfig';
 import { messageErreur } from './erreursBase';
-import { champParCode, codeColonne, libelleColonne } from './libellesRegistre';
+import { champParCode, codeColonne, codesColonnes, libelleColonne } from './libellesRegistre';
 import RapportAnomalies from './RapportAnomalies';
 import ExportAcpr from './ExportAcpr';
 import ImportExcel from './ImportExcel';
@@ -363,10 +363,14 @@ function EditeurSection({ section, lectureSeule, onChangement, anomalie, onRetou
   // Champs encadrés en rouge quand le formulaire est ouvert depuis le rapport d'anomalies :
   // le champ visé par l'anomalie (tant qu'il n'a pas été modifié), les champs obligatoires vides
   // et les listes dont la valeur n'est pas proposée (ex. prestataire inconnu d'une ligne importée)
-  const champVise = useMemo(() => {
-    if (!anomalie?.colonne || anomalie.colonne === '0010' || anomalie.colonne.startsWith('B_')) return null;
-    const trouve = champParCode(codeColonne(anomalie.modele, anomalie.colonne));
-    return trouve && trouve.section.key === section.key ? trouve.champ.name : null;
+  const champsVises = useMemo(() => {
+    const noms = new Set();
+    for (const code of codesColonnes(anomalie?.modele, anomalie?.colonne)) {
+      if (code.endsWith('.0010') || code.startsWith('B_99')) continue; // ligne entière, options de B_99.01
+      const trouve = champParCode(code);
+      if (trouve && trouve.section.key === section.key) noms.add(trouve.champ.name);
+    }
+    return noms;
   }, [anomalie, section]);
   const champsACorriger = useMemo(() => {
     const set = new Set();
@@ -376,10 +380,10 @@ function EditeurSection({ section, lectureSeule, onChangement, anomalie, onRetou
       if (f.required && !v) set.add(f.name);
       if (v && f.type === 'fk' && !(fkOptions[f.name] || []).some((o) => String(o.value) === v)) set.add(f.name);
       if (v && f.type === 'select' && !(f.groups ? f.groups.flatMap((g) => g.options) : f.options || []).some((o) => String(o.value) === v)) set.add(f.name);
-      if (f.name === champVise && !edition.modifies?.includes(f.name)) set.add(f.name);
+      if (champsVises.has(f.name) && !edition.modifies?.includes(f.name)) set.add(f.name);
     }
     return set;
-  }, [anomalie, edition, lectureSeule, section, fkOptions, champVise]);
+  }, [anomalie, edition, lectureSeule, section, fkOptions, champsVises]);
   // Le premier champ à corriger est amené à l'écran à l'ouverture du formulaire
   const formulaireOuvert = Boolean(edition);
   useEffect(() => {
