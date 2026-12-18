@@ -6,6 +6,8 @@ import { supabase } from '../../supabaseClient';
 import { anomaliesGleif, collecterLei, interrogerGleif } from './gleif';
 import { messageTechnique } from '../../utils/messageTechnique';
 import { codeColonne, libelleColonne } from './libellesRegistre';
+import { filtrerParRecherche } from './donnees';
+import ChampRecherche from './ChampRecherche';
 
 const GRAVITES = {
   bloquant: { label: 'Bloquant', classes: 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200',
@@ -82,7 +84,8 @@ export default function RapportAnomalies({ onNaviguer }) {
   };
   const [enAttente, setEnAttente] = useState([]);
   const [totalEnAttente, setTotalEnAttente] = useState(0);
-  const [bilan, setBilan] = useState(null); // { corrigees, nouvelles: Set } depuis l'analyse précédente
+  const [bilan, setBilan] = useState(null);
+  const [recherche, setRecherche] = useState(''); // { corrigees, nouvelles: Set } depuis l'analyse précédente
 
   const analyser = useCallback(async () => {
     setChargement(true);
@@ -171,7 +174,15 @@ export default function RapportAnomalies({ onNaviguer }) {
   );
   const total = Object.values(compteurs).reduce((s, n) => s + n, 0);
   const nonAffichees = total - toutes.length;
-  const affichees = filtre ? toutes.filter((a) => a.gravite === filtre) : toutes;
+  const parGravite = filtre ? toutes.filter((a) => a.gravite === filtre) : toutes;
+  // Recherche : gravité, champ concerné, ligne concernée (noms et codes) et texte de l'anomalie
+  const textesAnomalie = (a) => [GRAVITES[a.gravite]?.label, libelleColonne(a.modele, a.colonne), codeColonne(a.modele, a.colonne),
+    referenceLisible(a.reference, noms), a.reference, a.message, a.source];
+  const affichees = filtrerParRecherche(parGravite, recherche, textesAnomalie);
+  const attenteAffichees = filtrerParRecherche(enAttente, recherche, textesAnomalie);
+  const aucunResultat = (
+    <p className="p-4 rounded-lg bg-gray-50 dark:bg-gray-800 text-sm">Aucune anomalie ne correspond à « {recherche.trim()} ».</p>
+  );
 
   const tableauAnomalies = (liste) => (
     <div className="overflow-x-auto">
@@ -328,7 +339,13 @@ export default function RapportAnomalies({ onNaviguer }) {
             <p className="p-4 rounded-lg bg-green-50 dark:bg-green-900/30 text-green-800 dark:text-green-200 text-sm">
               Aucune anomalie dans le registre.{gleif.etat !== 'fait' && ' Pensez à vérifier aussi les LEI auprès du GLEIF.'}
             </p>
-          ) : tableauAnomalies(affichees)}
+          ) : (
+            <>
+              <ChampRecherche valeur={recherche} onChange={setRecherche} resultats={affichees.length} total={parGravite.length}
+                placeholder="Rechercher un contrat, un prestataire, un champ, un mot du message…" />
+              {affichees.length === 0 ? aucunResultat : tableauAnomalies(affichees)}
+            </>
+          )}
         </>
       )}
 
@@ -350,7 +367,13 @@ export default function RapportAnomalies({ onNaviguer }) {
             <p className="p-4 rounded-lg bg-green-50 dark:bg-green-900/30 text-green-800 dark:text-green-200 text-sm">
               Aucune ligne importée en attente.
             </p>
-          ) : tableauAnomalies(enAttente)}
+          ) : (
+            <>
+              <ChampRecherche valeur={recherche} onChange={setRecherche} resultats={attenteAffichees.length} total={enAttente.length}
+                placeholder="Rechercher un contrat, un prestataire, un onglet, un mot du motif…" />
+              {attenteAffichees.length === 0 ? aucunResultat : tableauAnomalies(attenteAffichees)}
+            </>
+          )}
         </>
       )}
     </div>
