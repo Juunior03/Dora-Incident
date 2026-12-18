@@ -5,6 +5,8 @@ import { supabase } from '../../supabaseClient';
 import { SECTIONS } from './registreConfig';
 import { messageErreur } from './erreursBase';
 import { champParCode, codeColonne, codesColonnes, libelleColonne } from './libellesRegistre';
+import { chargerTout, filtrerParRecherche } from './donnees';
+import ChampRecherche from './ChampRecherche';
 import RapportAnomalies from './RapportAnomalies';
 import ExportAcpr from './ExportAcpr';
 import ImportExcel from './ImportExcel';
@@ -192,6 +194,7 @@ function EditeurSection({ section, lectureSeule, onChangement, anomalie, onRetou
   const [fkOptions, setFkOptions] = useState({});
   const [edition, setEdition] = useState(null); // { original: ligne|null, valeurs }
   const [enregistrement, setEnregistrement] = useState(false);
+  const [recherche, setRecherche] = useState('');
   // Lignes importées en attente pour ce tableau (ri_import_rejets) : elles n'y figurent pas encore
   const [enAttente, setEnAttente] = useState(0);
   const compterEnAttente = useCallback(async () => {
@@ -204,7 +207,7 @@ function EditeurSection({ section, lectureSeule, onChangement, anomalie, onRetou
   const charger = useCallback(async () => {
     setChargement(true);
     setErreur('');
-    const [{ data, error }] = await Promise.all([supabase.from(section.table).select('*'), compterEnAttente()]);
+    const [{ data, error }] = await Promise.all([chargerTout(section.table), compterEnAttente()]);
     if (error) {
       setErreur(messageErreur(error));
       setLignes([]);
@@ -214,7 +217,7 @@ function EditeurSection({ section, lectureSeule, onChangement, anomalie, onRetou
 
     const options = {};
     for (const f of champsFk) {
-      const res = await supabase.from(f.fk.table).select('*');
+      const res = await chargerTout(f.fk.table);
       options[f.name] = (res.data || []).map((r) => ({ value: r[f.fk.value], label: f.fk.label(r), row: r }));
     }
     setFkOptions(options);
@@ -397,6 +400,9 @@ function EditeurSection({ section, lectureSeule, onChangement, anomalie, onRetou
   }, [formulaireOuvert]);
 
   const colonnes = section.fields.filter((f) => f.list);
+  // Recherche sur les valeurs affichées (libellés des listes) et les valeurs brutes de chaque champ
+  const lignesFiltrees = filtrerParRecherche(lignes, recherche,
+    (ligne) => section.fields.flatMap((f) => [libelle(f, ligne[f.name]), ligne[f.name]]));
   const peutAjouter = !lectureSeule && !(section.single && lignes.length > 0);
 
   return (
@@ -538,6 +544,12 @@ function EditeurSection({ section, lectureSeule, onChangement, anomalie, onRetou
       ) : lignes.length === 0 ? (
         <p className="p-4 rounded-lg bg-gray-50 dark:bg-gray-800 text-sm">Aucune ligne pour le moment.</p>
       ) : (
+        <>
+        <ChampRecherche valeur={recherche} onChange={setRecherche} resultats={lignesFiltrees.length} total={lignes.length}
+          placeholder={`Rechercher dans « ${section.title} » (${lignes.length.toLocaleString('fr-FR')} ligne${lignes.length > 1 ? 's' : ''})`} />
+        {lignesFiltrees.length === 0 ? (
+          <p className="p-4 rounded-lg bg-gray-50 dark:bg-gray-800 text-sm">Aucune ligne ne correspond à « {recherche.trim()} ».</p>
+        ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
@@ -547,7 +559,7 @@ function EditeurSection({ section, lectureSeule, onChangement, anomalie, onRetou
               </tr>
             </thead>
             <tbody>
-              {lignes.map((ligne) => (
+              {lignesFiltrees.map((ligne) => (
                 <tr key={section.pk.map((c) => ligne[c]).join('|')} className="border-b dark:border-gray-800 align-top">
                   {colonnes.map((f) => <td key={f.name} className="py-2 pr-4">{libelle(f, ligne[f.name])}</td>)}
                   <td className="py-2 whitespace-nowrap text-right">
@@ -565,6 +577,8 @@ function EditeurSection({ section, lectureSeule, onChangement, anomalie, onRetou
             </tbody>
           </table>
         </div>
+        )}
+        </>
       )}
     </div>
   );

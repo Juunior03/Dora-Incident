@@ -5,6 +5,7 @@ import { strToU8, zipSync } from 'fflate';
 import { supabase } from '../../supabaseClient';
 import { construirePaquet, MODELES } from './paquetEba';
 import { messageErreur } from './erreursBase';
+import { chargerTout } from './donnees';
 
 const TABLES = {
   teneur: 'ri_teneur_registre', entites: 'ri_entites', succursales: 'ri_succursales',
@@ -21,7 +22,8 @@ const finAnneePrecedente = () => `${new Date().getFullYear() - 1}-12-31`;
 async function chargerRegistre() {
   const entrees = await Promise.all(
     Object.entries(TABLES).map(async ([cle, table]) => {
-      const { data, error } = await supabase.from(table).select('*');
+      // Lecture complète (l'API ne renvoie que 1 000 lignes par requête)
+      const { data, error } = await chargerTout(table);
       if (error) throw error;
       return [cle, data];
     }),
