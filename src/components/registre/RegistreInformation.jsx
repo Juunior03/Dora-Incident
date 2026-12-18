@@ -4,7 +4,7 @@ import PropTypes from 'prop-types';
 import { supabase } from '../../supabaseClient';
 import { SECTIONS } from './registreConfig';
 import { messageErreur } from './erreursBase';
-import { codeColonne, libelleColonne } from './libellesRegistre';
+import { champParCode, codeColonne, libelleColonne } from './libellesRegistre';
 import RapportAnomalies from './RapportAnomalies';
 import ExportAcpr from './ExportAcpr';
 import ImportExcel from './ImportExcel';
@@ -50,8 +50,10 @@ function formulaireVide(section) {
   );
 }
 
-function Champ({ field, value, onChange, disabled, fkOptions }) {
+function Champ({ field, value, onChange, disabled, fkOptions, aCorriger }) {
   const id = `ri-${field.name}`;
+  // Champ à compléter ou corriger pour résoudre l'anomalie ouverte depuis le rapport
+  const classes = aCorriger ? `${inputClasses} border-red-500 dark:border-red-500 ring-2 ring-red-500/50` : inputClasses;
   let control;
   if (field.type === 'select' || field.type === 'fk' || field.type === 'bool' || field.type === 'boolRequired') {
     let options = field.options || [];
@@ -63,7 +65,7 @@ function Champ({ field, value, onChange, disabled, fkOptions }) {
     // Valeur déjà enregistrée mais absente de la liste (ex. saisie libre antérieure) : on la garde visible
     const horsListe = value !== '' && !toutes.some((o) => String(o.value) === value);
     control = (
-      <select id={id} value={value} onChange={(e) => onChange(e.target.value)} className={inputClasses} disabled={disabled}>
+      <select id={id} value={value} onChange={(e) => onChange(e.target.value)} className={classes} disabled={disabled}>
         <option value="">{field.required ? 'Choisir…' : '—'}</option>
         {horsListe && <option value={value}>{value} (valeur hors liste, à remplacer)</option>}
         {field.groups
@@ -80,7 +82,7 @@ function Champ({ field, value, onChange, disabled, fkOptions }) {
   } else if (field.type === 'textarea') {
     control = (
       <textarea id={id} value={value} onChange={(e) => onChange(e.target.value)} rows={2}
-        maxLength={field.maxLength} className={inputClasses} disabled={disabled} />
+        maxLength={field.maxLength} className={classes} disabled={disabled} />
     );
   } else {
     const listId = field.suggestions ? `${id}-suggestions` : undefined;
@@ -89,7 +91,7 @@ function Champ({ field, value, onChange, disabled, fkOptions }) {
         <input id={id} list={listId} value={value} onChange={(e) => onChange(e.target.value)}
           type={field.type === 'date' ? 'date' : field.type === 'number' ? 'number' : 'text'}
           step={field.type === 'number' ? 'any' : undefined}
-          className={inputClasses} disabled={disabled} />
+          className={classes} disabled={disabled} />
         {field.suggestions && (
           <datalist id={listId}>
             {field.suggestions.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
@@ -100,8 +102,8 @@ function Champ({ field, value, onChange, disabled, fkOptions }) {
   }
 
   return (
-    <div>
-      <label htmlFor={id} className="text-sm font-medium">
+    <div data-a-corriger={aCorriger || undefined}>
+      <label htmlFor={id} className={`text-sm font-medium ${aCorriger ? 'text-red-700 dark:text-red-300' : ''}`}>
         {field.label}{field.required && <span className="text-red-600"> *</span>}
         <span className="ml-2 text-xs opacity-50">{field.code}</span>
       </label>
@@ -117,6 +119,7 @@ Champ.propTypes = {
   onChange: PropTypes.func.isRequired,
   disabled: PropTypes.bool,
   fkOptions: PropTypes.array,
+  aCorriger: PropTypes.bool,
 };
 
 // Retrouve la ligne visée par une anomalie du rapport, ou prépare la ligne manquante.
@@ -234,6 +237,7 @@ function EditeurSection({ section, lectureSeule, onChangement, anomalie, onRetou
     setAnomalieOuverte(anomalie);
     if (cible.rejet && !lectureSeule) ouvrirAvecValeurs(cible.ligne, cible.prefill);
     else if (cible.ligne) ouvrir(cible.ligne);
+    else if (cible.prefill && !lectureSeule) ouvrirLigneManquante();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [anomalie, chargement, cible]);
 
@@ -356,6 +360,38 @@ function EditeurSection({ section, lectureSeule, onChangement, anomalie, onRetou
     onChangement();
   };
 
+  // Champs encadrés en rouge quand le formulaire est ouvert depuis le rapport d'anomalies :
+  // le champ visé par l'anomalie (tant qu'il n'a pas été modifié), les champs obligatoires vides
+  // et les listes dont la valeur n'est pas proposée (ex. prestataire inconnu d'une ligne importée)
+  const champVise = useMemo(() => {
+    if (!anomalie?.colonne || anomalie.colonne === '0010' || anomalie.colonne.startsWith('B_')) return null;
+    const trouve = champParCode(codeColonne(anomalie.modele, anomalie.colonne));
+    return trouve && trouve.section.key === section.key ? trouve.champ.name : null;
+  }, [anomalie, section]);
+  const champsACorriger = useMemo(() => {
+    const set = new Set();
+    if (!anomalie || !edition || lectureSeule) return set;
+    for (const f of section.fields) {
+      const v = String(edition.valeurs[f.name] ?? '').trim();
+      if (f.required && !v) set.add(f.name);
+      if (v && f.type === 'fk' && !(fkOptions[f.name] || []).some((o) => String(o.value) === v)) set.add(f.name);
+      if (v && f.type === 'select' && !(f.groups ? f.groups.flatMap((g) => g.options) : f.options || []).some((o) => String(o.value) === v)) set.add(f.name);
+      if (f.name === champVise && !edition.modifies?.includes(f.name)) set.add(f.name);
+    }
+    return set;
+  }, [anomalie, edition, lectureSeule, section, fkOptions, champVise]);
+  // Le premier champ à corriger est amené à l'écran à l'ouverture du formulaire
+  const formulaireOuvert = Boolean(edition);
+  useEffect(() => {
+    if (!formulaireOuvert || !anomalie) return;
+    const el = document.querySelector('[data-a-corriger]');
+    if (el) {
+      el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      el.querySelector('input, select, textarea')?.focus({ preventScroll: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [formulaireOuvert]);
+
   const colonnes = section.fields.filter((f) => f.list);
   const peutAjouter = !lectureSeule && !(section.single && lignes.length > 0);
 
@@ -460,15 +496,23 @@ function EditeurSection({ section, lectureSeule, onChangement, anomalie, onRetou
       {edition && (
         <div className="mb-6 p-4 rounded-xl border dark:border-gray-700 bg-gray-50 dark:bg-gray-800/50">
           <h4 className="font-medium mb-3">{edition.original ? 'Modifier la ligne' : 'Nouvelle ligne'}</h4>
+          {champsACorriger.size > 0 && (
+            <p className="mb-3 text-sm text-red-700 dark:text-red-300">
+              Les champs encadrés en rouge sont à compléter ou à corriger pour résoudre l'anomalie.
+            </p>
+          )}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {section.fields.map((f) => (
               <Champ
                 key={f.name}
                 field={f}
                 value={edition.valeurs[f.name] ?? ''}
-                onChange={(v) => setEdition((e) => ({ ...e, valeurs: { ...e.valeurs, [f.name]: v } }))}
+                onChange={(v) => setEdition((e) => ({
+                  ...e, valeurs: { ...e.valeurs, [f.name]: v }, modifies: [...(e.modifies || []), f.name],
+                }))}
                 disabled={lectureSeule}
                 fkOptions={fkOptions[f.name]}
+                aCorriger={champsACorriger.has(f.name)}
               />
             ))}
           </div>
