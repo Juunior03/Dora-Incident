@@ -339,7 +339,12 @@ function EditeurSection({ section, lectureSeule, onChangement, anomalie, onRetou
   };
 
   const supprimer = async (ligne) => {
-    if (!globalThis.confirm('Supprimer cette ligne du registre ?')) return;
+    // Dernière ligne : le tableau est vidé, la base efface aussi ses lignes en attente
+    const derniere = lignes.length === 1 && enAttente > 0;
+    const texte = derniere
+      ? `Supprimer cette ligne du registre ? C'est la dernière du tableau : ${enAttente > 1 ? `les ${enAttente} lignes importées en attente seront aussi écartées` : 'la ligne importée en attente sera aussi écartée'}.`
+      : 'Supprimer cette ligne du registre ?';
+    if (!globalThis.confirm(texte)) return;
     let requete = supabase.from(section.table).delete();
     for (const col of section.pk) requete = requete.eq(col, ligne[col]);
     const { error } = await requete;

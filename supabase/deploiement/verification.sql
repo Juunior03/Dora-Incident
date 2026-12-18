@@ -71,6 +71,11 @@ select * from (values
      (select count(*) from pg_attribute where attrelid = 'public.users'::regclass
         and ((attname = 'role' and atttypid = to_regtype('public.role_declarations'))
           or (attname = 'role_registre' and atttypid = to_regtype('public.role_registre')))) = 2),
+  ('Lignes en attente effacées quand leur tableau est vidé (déclencheurs)',
+     (select count(*) from pg_trigger where not tgisinternal
+        and tgname in ('effacer_attente_si_vide', 'effacer_attente_si_vide_truncate'))::text || ' / 26', '26 / 26',
+     (select count(*) from pg_trigger where not tgisinternal
+        and tgname in ('effacer_attente_si_vide', 'effacer_attente_si_vide_truncate')) = 26),
   ('info : comptes hors domaine @actionlogement.fr',
      coalesce((select string_agg(email, ', ') from public.users where lower(email) !~ '@actionlogement\.fr$'), 'aucun'), 'aucun (sinon à supprimer)',
      true),
