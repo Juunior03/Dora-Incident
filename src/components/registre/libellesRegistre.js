@@ -49,6 +49,10 @@ export function champParCode(code) {
 
 /** Libellé de la colonne visée par une anomalie (modèle + colonne, ou code complet pour B_99.01) */
 export function libelleColonne(modele, colonne) {
+  // Plusieurs colonnes (« 0100,0120 ») : libellés des champs, séparés par des virgules
+  if (colonne?.includes(',')) {
+    return colonne.split(',').map((c) => libelleColonne(modele, c.trim()) ?? codeColonne(modele, c.trim())).join(', ');
+  }
   // Sans colonne, ou sur la colonne clé (0010) : l'anomalie porte sur la ligne entière
   if (!colonne || colonne === '0010') return sectionParModele(modele)?.title ?? null;
   const code = colonne.startsWith('B_') ? colonne : `${modele}.${colonne}`;
@@ -58,4 +62,11 @@ export function libelleColonne(modele, colonne) {
 }
 
 /** Code complet affiché à côté du libellé (ex. B_02.02.0090) */
-export const codeColonne = (modele, colonne) => (!colonne ? modele : colonne.startsWith('B_') ? colonne : `${modele}.${colonne}`);
+export const codeColonne = (modele, colonne) => {
+  if (!colonne) return modele;
+  if (colonne.includes(',')) return colonne.split(',').map((c) => codeColonne(modele, c.trim())).join(', ');
+  return colonne.startsWith('B_') ? colonne : `${modele}.${colonne}`;
+};
+
+/** Codes complets des colonnes visées par une anomalie (une ou plusieurs, séparées par des virgules) */
+export const codesColonnes = (modele, colonne) => (colonne ? colonne.split(',').map((c) => codeColonne(modele, c.trim())) : []);

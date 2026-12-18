@@ -34,6 +34,22 @@ const ORDRE = { bloquant: 1, avertissement: 2, information: 3 };
 // L'API renvoie au plus 1 000 lignes par requête : le nombre exact de chaque gravité est demandé à la base
 const LIMITE_API = 1000;
 const nombre = (n) => n.toLocaleString('fr-FR');
+const pluriel = (n, mot, motPluriel = `${mot}s`) => `${nombre(n)} ${n > 1 ? motPluriel : mot}`;
+
+// Bilan entre deux analyses : clé stable d'une anomalie (le message peut changer quand on la corrige
+// en partie, par exemple quand une information sur trois a été complétée)
+const cleAnomalie = (a) => [
+  a.gravite, a.modele, a.rejet_id ? `attente:${a.rejet_id}` : (a.colonne?.includes(',') ? 'plusieurs' : a.colonne ?? ''), a.reference ?? '',
+].join('|');
+const CLE_PRECEDENTE = 'dora-anomalies-precedentes';
+function lireStockage(cle) {
+  try { return JSON.parse(sessionStorage.getItem(cle) ?? 'null'); } catch { return null; }
+}
+function ecrireStockage(cle, valeur) {
+  try {
+    if (valeur === null) sessionStorage.removeItem(cle); else sessionStorage.setItem(cle, JSON.stringify(valeur));
+  } catch { /* stockage indisponible */ }
+}
 
 function messageErreurRapport(error) {
   const texte = `${error.message || ''} ${error.details || ''}`;
@@ -66,6 +82,7 @@ export default function RapportAnomalies({ onNaviguer }) {
   };
   const [enAttente, setEnAttente] = useState([]);
   const [totalEnAttente, setTotalEnAttente] = useState(0);
+  const [bilan, setBilan] = useState(null); // { corrigees, nouvelles: Set } depuis l'analyse précédente
 
   const analyser = useCallback(async () => {
     setChargement(true);
@@ -91,6 +108,25 @@ export default function RapportAnomalies({ onNaviguer }) {
       setTotauxBase(Object.fromEntries(gravites.map((g, i) => [g, resultats[i].count ?? (resultats[i].data || []).length])));
       setEnAttente(attente.data || []);
       setTotalEnAttente(attente.count ?? (attente.data || []).length);
+      // Bilan par rapport à l'analyse précédente de la session, seulement si toutes les anomalies ont été lues
+      const lues = [...resultats.flatMap((r) => r.data || []), ...(attente.data || [])];
+      const total = resultats.reduce((t, r) => t + (r.count ?? 0), 0) + (attente.count ?? 0);
+      const cles = [...new Set(lues.map(cleAnomalie))];
+      const precedentes = lireStockage(CLE_PRECEDENTE);
+      if (lues.length === total) {
+        if (Array.isArray(precedentes)) {
+          const avant = new Set(precedentes);
+          const maintenant = new Set(cles);
+          setBilan({
+            corrigees: precedentes.filter((c) => !maintenant.has(c)).length,
+            nouvelles: new Set(cles.filter((c) => !avant.has(c))),
+          });
+        } else setBilan(null);
+        ecrireStockage(CLE_PRECEDENTE, cles);
+      } else {
+        setBilan(null);
+        ecrireStockage(CLE_PRECEDENTE, null);
+      }
     }
     setChargement(false);
   }, []);
@@ -154,10 +190,13 @@ export default function RapportAnomalies({ onNaviguer }) {
             <tr key={a.rejet_id || `${a.source || 'base'}|${a.modele}|${a.colonne}|${a.reference}|${a.message}`} className="border-b dark:border-gray-800 align-top">
               <td className="py-2 pr-4">
                 <span className={`px-2 py-0.5 rounded-full text-xs whitespace-nowrap ${GRAVITES[a.gravite].classes}`}>{GRAVITES[a.gravite].label}</span>
+                {!a.source && bilan?.nouvelles.has(cleAnomalie(a)) && (
+                  <span className="block mt-1 w-fit px-2 py-0.5 rounded-full text-xs whitespace-nowrap bg-indigo-100 text-indigo-800 dark:bg-indigo-900/40 dark:text-indigo-200">Nouvelle</span>
+                )}
               </td>
               <td className="py-2 pr-4 text-xs">
                 <span className="font-medium">{libelleColonne(a.modele, a.colonne) ?? codeColonne(a.modele, a.colonne)}</span>
-                <span className="block opacity-50 whitespace-nowrap">{codeColonne(a.modele, a.colonne)}</span>
+                <span className="block opacity-50">{codeColonne(a.modele, a.colonne)}</span>
                 {a.source && <span className="block opacity-60">{a.source}</span>}
               </td>
               <td className="py-2 pr-4 text-xs break-words" title={a.reference || undefined}>{referenceLisible(a.reference, noms)}</td>
@@ -199,6 +238,22 @@ export default function RapportAnomalies({ onNaviguer }) {
       {erreur && (
         <div className="mb-4 p-3 rounded-lg bg-red-50 dark:bg-red-900/30 text-red-700 dark:text-red-300 text-sm">{erreur}</div>
       )}
+      {!chargement && !erreur && bilan && (bilan.corrigees > 0 || bilan.nouvelles.size > 0) && (
+        <div className="mb-4 p-3 rounded-lg bg-indigo-50 dark:bg-indigo-900/30 text-indigo-900 dark:text-indigo-100 text-sm">
+          <p className="font-medium">
+            Depuis la dernière analyse : {pluriel(bilan.corrigees, 'anomalie corrigée', 'anomalies corrigées')}
+            {bilan.nouvelles.size > 0 && `, ${pluriel(bilan.nouvelles.size, 'nouvelle', 'nouvelles')} (marquée${bilan.nouvelles.size > 1 ? 's' : ''} « Nouvelle »)`}.
+          </p>
+          {bilan.nouvelles.size > 0 && (
+            <p className="mt-1 opacity-80">
+              Les nouvelles anomalies découlent en général des lignes ajoutées ou complétées : par exemple, un
+              service qui soutient une fonction critique rend d'autres informations obligatoires et demande une
+              évaluation. Ces obligations existaient déjà, elles ne pouvaient simplement pas être contrôlées avant.
+            </p>
+          )}
+        </div>
+      )}
+
       {!chargement && !erreur && (
         <div role="tablist" aria-label="Contenu du rapport" className="flex gap-1 mb-4 border-b dark:border-gray-700">
           {[
