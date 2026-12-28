@@ -196,7 +196,7 @@ export const SECTIONS = [
       { name: 'type_accord', label: "Type d'accord", code: 'B_02.01.0020', type: 'select', options: numbered(['Accord autonome', 'Accord général / directeur', 'Accord ultérieur ou associé']), required: true, list: true },
       { name: 'reference_general', label: 'Accord général de rattachement', code: 'B_02.01.0030', type: 'fk', fk: fkContrat, list: true, help: 'Uniquement pour un accord ultérieur ou associé' },
       { name: 'monnaie', label: 'Monnaie (ISO)', code: 'B_02.01.0040', type: 'text', required: true, upper: true, default: 'EUR' },
-      { name: 'depenses_annuelles', label: "Dépenses annuelles de l'année écoulée", code: 'B_02.01.0050', type: 'number', required: true, list: true },
+      { name: 'depenses_annuelles', label: "Dépense annuelle ou coût estimé de l'accord contractuel pour l'année écoulée", code: 'B_02.01.0050', type: 'number', required: true, list: true },
     ],
   },
   {
