@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import { supabase } from '../../supabaseClient';
+import ExportExcel from './ExportExcel';
 import { chargerToutesAnomalies, compterGroupes, regrouperAnomalies } from './regroupementAnomalies';
 
 const date = (v) => (v ? new Date(v).toLocaleDateString('fr-FR') : '');
@@ -122,8 +123,8 @@ Chiffre.propTypes = {
   alerte: PropTypes.bool,
 };
 
-// Menu « ⋯ » d'une ligne : actions moins fréquentes (export ACPR)
-function MenuActions({ annee, onExporter }) {
+// Menu « ⋯ » d'une ligne : actions moins fréquentes (exports)
+function MenuActions({ annee, onExporter, onExporterExcel }) {
   const [ouvert, setOuvert] = useState(false);
   const ref = useRef(null);
   useEffect(() => {
@@ -147,6 +148,10 @@ function MenuActions({ annee, onExporter }) {
             className="w-full text-left px-4 py-2 text-sm hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">
             Exporter pour l&apos;ACPR
           </button>
+          <button type="button" role="menuitem" onClick={() => { setOuvert(false); onExporterExcel(annee); }}
+            className="w-full text-left px-4 py-2 text-sm hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">
+            Exporter en Excel
+          </button>
         </div>
       )}
     </div>
@@ -156,9 +161,10 @@ function MenuActions({ annee, onExporter }) {
 MenuActions.propTypes = {
   annee: PropTypes.number.isRequired,
   onExporter: PropTypes.func.isRequired,
+  onExporterExcel: PropTypes.func.isRequired,
 };
 
-function LigneRegistre({ registre: a, comptes: c, gestionnaire, onOuvrir, onExporter, onCloturer, onRouvrir }) {
+function LigneRegistre({ registre: a, comptes: c, gestionnaire, onOuvrir, onExporter, onExporterExcel, onCloturer, onRouvrir }) {
   const cloture = a.statut === 'cloture';
   // undefined : en cours de calcul ; null : indisponible
   const v = (n) => (!c ? undefined : c.erreur || n === null || n === undefined ? null : n);
@@ -195,7 +201,7 @@ function LigneRegistre({ registre: a, comptes: c, gestionnaire, onOuvrir, onExpo
           className="font-medium text-indigo-700 dark:text-indigo-300 hover:text-indigo-900 dark:hover:text-indigo-100 transition-colors">
           {cloture ? 'Consulter →' : 'Ouvrir →'}
         </button>
-        <MenuActions annee={a.annee} onExporter={onExporter} />
+        <MenuActions annee={a.annee} onExporter={onExporter} onExporterExcel={onExporterExcel} />
       </div>
     </li>
   );
@@ -207,12 +213,14 @@ LigneRegistre.propTypes = {
   gestionnaire: PropTypes.bool,
   onOuvrir: PropTypes.func.isRequired,
   onExporter: PropTypes.func.isRequired,
+  onExporterExcel: PropTypes.func.isRequired,
   onCloturer: PropTypes.func.isRequired,
   onRouvrir: PropTypes.func.isRequired,
 };
 
 export default function ListeRegistres({ annees, gestionnaire, onOuvrir, onExporter, onCreer, onCloturer, onRouvrir }) {
   const [fenetre, setFenetre] = useState(false);
+  const [exportExcel, setExportExcel] = useState(null); // année à exporter en Excel
   const [comptes, setComptes] = useState({});
 
   // Comptes recalculés à chaque changement de la liste (création, clôture, réouverture)
@@ -252,10 +260,12 @@ export default function ListeRegistres({ annees, gestionnaire, onOuvrir, onExpor
         <ul className="list-none p-0 m-0 border-y border-gray-200 dark:border-gray-700/70">
           {liste.map((a) => (
             <LigneRegistre key={a.annee} registre={a} comptes={comptes[a.annee]} gestionnaire={gestionnaire}
-              onOuvrir={onOuvrir} onExporter={onExporter} onCloturer={onCloturer} onRouvrir={onRouvrir} />
+              onOuvrir={onOuvrir} onExporter={onExporter} onExporterExcel={setExportExcel} onCloturer={onCloturer} onRouvrir={onRouvrir} />
           ))}
         </ul>
       )}
+
+      {exportExcel && <ExportExcel annee={exportExcel} onFermer={() => setExportExcel(null)} />}
 
       {fenetre && (
         <FenetreNouvelleAnnee
