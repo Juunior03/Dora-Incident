@@ -7,7 +7,7 @@ import { messageErreur } from './erreursBase';
 import { champParCode, codeColonne, codesColonnes, libelleColonne } from './libellesRegistre';
 import { chargerTout, filtrerParRecherche } from './donnees';
 import ChampRecherche from './ChampRecherche';
-import AnneesRegistre from './AnneesRegistre';
+import ListeRegistres from './ListeRegistres';
 import RapportAnomalies from './RapportAnomalies';
 import ExportAcpr from './ExportAcpr';
 import ImportExcel from './ImportExcel';
@@ -597,11 +597,21 @@ EditeurSection.propTypes = {
 
 // Barre de défilement visible pendant le défilement, masquée 3 s après le dernier mouvement
 // (affichée aussi 3 s à l'ouverture, pour signaler que la liste défile)
+// #registre -> liste ; #registre/<année>/<section> -> registre ouvert (#registre/<section> : liste)
+function lireAdresseRegistre() {
+  const [segment, a, b] = (globalThis.location?.hash ?? '').replace(/^#\/?/, '').split('/');
+  if (segment !== 'registre' || !/^\d{4}$/.test(a ?? '')) return {};
+  const connues = [RAPPORT, EXPORT, IMPORT, ...SECTIONS.map((x) => x.key)];
+  return { annee: Number(a), cle: connues.includes(b) ? b : null };
+}
+
 function useBarreDiscrete() {
-  const ref = useRef(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return undefined;
+  // Référence par fonction : le panneau peut apparaître après le premier affichage (liste des registres)
+  const nettoyage = useRef(null);
+  return useCallback((el) => {
+    nettoyage.current?.();
+    nettoyage.current = null;
+    if (!el) return;
     let minuterie;
     const montrer = () => {
       el.classList.add('defilement-actif');
@@ -610,32 +620,43 @@ function useBarreDiscrete() {
     };
     montrer();
     el.addEventListener('scroll', montrer, { passive: true });
-    return () => { el.removeEventListener('scroll', montrer); clearTimeout(minuterie); };
+    nettoyage.current = () => { el.removeEventListener('scroll', montrer); clearTimeout(minuterie); };
   }, []);
-  return ref;
 }
 
 export default function RegistreInformation({ roleRegistre }) {
   const refPanneau = useBarreDiscrete();
-  // Année et section ouvertes, conservées dans l'adresse (#registre/<année>/<section>) pour les
-  // retrouver après un rafraîchissement (#registre/<section> reste accepté)
-  const adresse = useMemo(() => {
-    const [segment, a, b] = (globalThis.location?.hash ?? '').replace(/^#\/?/, '').split('/');
-    if (segment !== 'registre') return {};
-    return /^\d{4}$/.test(a ?? '') ? { annee: Number(a), cle: b } : { cle: a };
-  }, []);
-  const [active, setActive] = useState(() => {
-    const connues = [RAPPORT, EXPORT, IMPORT, ...SECTIONS.map((x) => x.key)];
-    return connues.includes(adresse.cle) ? adresse.cle : SECTIONS[0].key;
-  });
+  // Adresse : #registre = liste des registres ; #registre/<année>/<section> = un registre ouvert.
+  // Conservée pour retrouver la même vue après un rafraîchissement ; « Précédent » ramène à la liste.
+  const adresse = useMemo(() => lireAdresseRegistre(), []);
+  const [active, setActive] = useState(adresse.cle ?? SECTIONS[0].key);
   const [annees, setAnnees] = useState(null); // null = chargement
   const [erreurAnnees, setErreurAnnees] = useState('');
-  const [annee, setAnnee] = useState(adresse.annee ?? null);
+  const [annee, setAnnee] = useState(adresse.annee ?? null); // null = liste des registres
   useEffect(() => {
-    if (!annee) return;
-    const cible = `#registre/${annee}/${active}`;
+    const cible = annee ? `#registre/${annee}/${active}` : '#registre';
     if (globalThis.location.hash !== cible) globalThis.history.replaceState(null, '', cible);
   }, [annee, active]);
+  useEffect(() => {
+    const suivre = () => {
+      const { annee: a, cle } = lireAdresseRegistre();
+      setAnomalieCible(null);
+      setAnnee(a ?? null);
+      if (cle) setActive(cle);
+    };
+    globalThis.addEventListener('popstate', suivre);
+    return () => globalThis.removeEventListener('popstate', suivre);
+  }, []);
+  const ouvrirRegistre = (a) => {
+    globalThis.history.pushState(null, '', `#registre/${a}/${active}`);
+    setAnomalieCible(null);
+    setAnnee(a);
+  };
+  const retourListe = () => {
+    globalThis.history.pushState(null, '', '#registre');
+    setAnomalieCible(null);
+    setAnnee(null);
+  };
   const [compteurs, setCompteurs] = useState({});
   const [enAttente, setEnAttente] = useState({});
   const [anomalieCible, setAnomalieCible] = useState(null);
@@ -644,8 +665,8 @@ export default function RegistreInformation({ roleRegistre }) {
   const gestionnaire = roleRegistre === 'gestionnaire';
   const lectureSeule = !gestionnaire || cloture;
 
-  // Années du registre ; à l'ouverture, l'année de l'adresse ou la plus récente année ouverte
-  const chargerAnnees = useCallback(async (choisir) => {
+  // Années du registre ; une année de l'adresse qui n'existe pas ramène à la liste
+  const chargerAnnees = useCallback(async () => {
     const { data, error } = await supabase.from('registre_annees').select('annee, statut, cloture_le').order('annee');
     if (error) {
       setErreurAnnees(['42P01', 'PGRST205'].includes(error.code) || /registre_annees/.test(error.message ?? '')
@@ -655,12 +676,7 @@ export default function RegistreInformation({ roleRegistre }) {
       return;
     }
     setAnnees(data);
-    setAnnee((actuelle) => {
-      const voulue = choisir ?? actuelle;
-      if (data.some((a) => a.annee === voulue)) return voulue;
-      const ouvertes = data.filter((a) => a.statut === 'ouvert');
-      return (ouvertes.at(-1) ?? data.at(-1))?.annee ?? null;
-    });
+    setAnnee((actuelle) => (data.some((a) => a.annee === actuelle) ? actuelle : null));
   }, []);
   useEffect(() => {
     chargerAnnees();
@@ -669,18 +685,18 @@ export default function RegistreInformation({ roleRegistre }) {
   const creerAnnee = async (nouvelle, depuis) => {
     const { error } = await supabase.rpc('ri_creer_annee', { p_annee: nouvelle, p_depuis: depuis });
     if (error) return messageErreur(error);
-    await chargerAnnees(nouvelle);
+    await chargerAnnees();
     return null;
   };
-  const cloturerAnnee = async () => {
-    if (!globalThis.confirm(`Clôturer le registre ${annee} ?\n\nIl passera en lecture seule : plus aucune modification, import ni correction ne sera possible. Il restera consultable, contrôlable et exportable. Un gestionnaire pourra le rouvrir si une correction est demandée.`)) return;
-    const { error } = await supabase.rpc('ri_cloturer_annee', { p_annee: annee });
+  const cloturerAnnee = async (a) => {
+    if (!globalThis.confirm(`Clôturer le registre ${a} ?\n\nIl passera en lecture seule : plus aucune modification, import ni correction ne sera possible. Il restera consultable, contrôlable et exportable. Un gestionnaire pourra le rouvrir si une correction est demandée.`)) return;
+    const { error } = await supabase.rpc('ri_cloturer_annee', { p_annee: a });
     if (error) globalThis.alert(messageErreur(error));
     await chargerAnnees();
   };
-  const rouvrirAnnee = async () => {
-    if (!globalThis.confirm(`Rouvrir le registre ${annee} ? Il redeviendra modifiable.`)) return;
-    const { error } = await supabase.rpc('ri_rouvrir_annee', { p_annee: annee });
+  const rouvrirAnnee = async (a) => {
+    if (!globalThis.confirm(`Rouvrir le registre ${a} ? Il redeviendra modifiable.`)) return;
+    const { error } = await supabase.rpc('ri_rouvrir_annee', { p_annee: a });
     if (error) globalThis.alert(messageErreur(error));
     await chargerAnnees();
   };
@@ -707,24 +723,41 @@ export default function RegistreInformation({ roleRegistre }) {
 
   const section = SECTIONS.find((s) => s.key === active);
 
-  if (annees === null) return <p className="p-6 text-sm opacity-70">Chargement du registre…</p>;
-  if (erreurAnnees || !annee) {
+  if (annees === null) return <p className="p-6 text-sm opacity-70">Chargement des registres…</p>;
+  if (erreurAnnees) return <div className="p-6 rounded-2xl bg-white/90 dark:bg-white/5 shadow text-sm">{erreurAnnees}</div>;
+  if (!annee) {
     return (
-      <div className="p-6 rounded-2xl bg-white/90 dark:bg-white/5 shadow text-sm">
-        {erreurAnnees || "Aucune année de registre n'existe encore."}
-      </div>
+      <ListeRegistres annees={annees} gestionnaire={gestionnaire} onOuvrir={ouvrirRegistre}
+        onCreer={creerAnnee} onCloturer={cloturerAnnee} onRouvrir={rouvrirAnnee} />
     );
   }
 
   return (
+    <div>
+    {/* Registre ouvert : retour à la liste, nom et statut */}
+    <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+      <button type="button" onClick={retourListe}
+        className="px-3 py-1.5 rounded-lg text-sm bg-white/80 dark:bg-white/5 shadow hover:bg-white dark:hover:bg-white/10 transition-colors">
+        ← Tous les registres
+      </button>
+      <h2 className="text-lg font-semibold">Registre {annee}</h2>
+      <span className={`px-2.5 py-0.5 rounded-full text-xs ${cloture
+        ? 'bg-gray-200 text-gray-700 dark:bg-gray-700 dark:text-gray-200'
+        : 'bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-200'}`}>
+        {cloture ? 'Clôturé' : 'Ouvert'}
+      </span>
+      {cloture && (
+        <span className="text-sm opacity-70">
+          Clôturé{courante.cloture_le ? ` le ${new Date(courante.cloture_le).toLocaleDateString('fr-FR')}` : ''} : consultation seule
+        </span>
+      )}
+    </div>
     <div className="grid grid-cols-12 gap-6">
       <aside className="col-span-3">
         {/* Panneau fixe sous l'en-tête, avec sa propre barre de défilement si la liste dépasse l'écran */}
         <div ref={refPanneau} className="defilement-discret p-4 rounded-2xl bg-white/80 dark:bg-white/5 shadow sticky top-[calc(var(--entete)+1.5rem)] max-h-[calc(100vh_-_var(--entete)_-_6.5rem)] overflow-y-auto overscroll-contain">
           <h3 className="font-medium mb-1">Registre d'information</h3>
           <p className="text-xs opacity-60 mb-4">Règlement d'exécution (UE) 2024/2956</p>
-          <AnneesRegistre annees={annees} annee={annee} onChoisir={(a) => { setAnomalieCible(null); setAnnee(a); }}
-            gestionnaire={gestionnaire} onCreer={creerAnnee} onCloturer={cloturerAnnee} onRouvrir={rouvrirAnnee} />
           <button
             type="button"
             onClick={() => ouvrirSection(RAPPORT)}
@@ -783,7 +816,7 @@ export default function RegistreInformation({ roleRegistre }) {
           {lectureSeule && (
             <p className="mt-4 p-3 bg-blue-50 dark:bg-blue-900/20 rounded-lg text-xs">
               {cloture
-                ? `Registre ${annee} clôturé : consultation seule.${gestionnaire ? ` Rouvrez-le pour le modifier.` : ''}`
+                ? `Registre ${annee} clôturé : il reste consultable, contrôlable et exportable.${gestionnaire ? ' Rouvrez-le depuis la liste des registres pour le modifier.' : ''}`
                 : 'Consultation seule : la saisie du registre est réservée aux gestionnaires du registre.'}
             </p>
           )}
@@ -791,12 +824,6 @@ export default function RegistreInformation({ roleRegistre }) {
       </aside>
 
       <section className="col-span-9 p-6 rounded-2xl bg-white/90 dark:bg-white/5 shadow">
-        {cloture && (
-          <div className="mb-4 p-3 rounded-lg bg-gray-100 dark:bg-gray-800 text-sm">
-            Registre {annee} clôturé{courante.cloture_le ? ` le ${new Date(courante.cloture_le).toLocaleDateString('fr-FR')}` : ''} :
-            il est consultable, contrôlable et exportable, mais ne peut plus être modifié.
-          </div>
-        )}
         {active === RAPPORT && <RapportAnomalies key={annee} annee={annee} onNaviguer={ouvrirSection} />}
         {active === EXPORT && <ExportAcpr key={annee} annee={annee} onOuvrirRapport={() => ouvrirSection(RAPPORT)} />}
         {active === IMPORT && (
@@ -814,6 +841,7 @@ export default function RegistreInformation({ roleRegistre }) {
           />
         )}
       </section>
+    </div>
     </div>
   );
 }
