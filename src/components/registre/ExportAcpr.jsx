@@ -6,30 +6,10 @@ import { supabase } from '../../supabaseClient';
 import { chargerToutesAnomalies, compterGroupes, regrouperAnomalies } from './regroupementAnomalies';
 import { construirePaquet, MODELES } from './paquetEba';
 import { messageErreur } from './erreursBase';
-import { chargerTout } from './donnees';
-
-const TABLES = {
-  teneur: 'ri_teneur_registre', entites: 'ri_entites', succursales: 'ri_succursales',
-  prestataires: 'ri_prestataires', fonctions: 'ri_fonctions', contrats: 'ri_contrats',
-  services: 'ri_contrats_services', intragroupe: 'ri_accords_intragroupe',
-  signatairesReception: 'ri_signataires_reception', signatairesFourniture: 'ri_signataires_fourniture',
-  sousTraitance: 'ri_sous_traitance', evaluations: 'ri_evaluations', definitions: 'ri_definitions',
-};
+import { chargerRegistre } from './donnees';
 
 const inputClasses = 'mt-1 p-2 rounded-lg border dark:border-gray-600 bg-white dark:bg-gray-800 w-full';
 const aujourdhui = () => new Date().toISOString().slice(0, 10);
-
-async function chargerRegistre(annee) {
-  const entrees = await Promise.all(
-    Object.entries(TABLES).map(async ([cle, table]) => {
-      // Lecture complète (l'API ne renvoie que 1 000 lignes par requête)
-      const { data, error } = await chargerTout(table, annee);
-      if (error) throw error;
-      return [cle, data];
-    }),
-  );
-  return Object.fromEntries(entrees);
-}
 
 function telecharger(nom, octets) {
   const url = URL.createObjectURL(new Blob([octets], { type: 'application/zip' }));

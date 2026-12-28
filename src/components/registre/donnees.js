@@ -1,6 +1,7 @@
 // Lecture complète des tableaux du registre et recherche dans les listes affichées.
 import { supabase } from '../../supabaseClient';
 import { ANNUAIRE, SECTIONS } from './registreConfig';
+import { TABLES_REGISTRE } from './tablesRegistre';
 
 // L'API renvoie au plus 1 000 lignes par requête : lecture par pages, triée sur la clé du tableau
 // pour que les pages ne se chevauchent pas
@@ -98,4 +99,16 @@ export async function compterMesNotesParSection(annee) {
     comptes.set(n.section, c);
   }
   return comptes;
+}
+
+// Registre complet d'une année (lecture paginée de chaque table)
+export async function chargerRegistre(annee) {
+  const entrees = await Promise.all(
+    Object.entries(TABLES_REGISTRE).map(async ([cle, table]) => {
+      const { data, error } = await chargerTout(table, annee);
+      if (error) throw error;
+      return [cle, data];
+    }),
+  );
+  return Object.fromEntries(entrees);
 }

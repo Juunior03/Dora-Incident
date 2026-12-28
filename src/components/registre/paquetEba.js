@@ -214,7 +214,7 @@ export function construireTableaux(donnees, { dateCommunication }) {
 }
 
 // Colonnes de chaque fichier, dans l'ordre de la maquette annotée DPM 4.0
-const COLONNES = {
+export const COLONNES = {
   'B_01.01': ['0010', '0020', '0030', '0040', '0050', '0060'],
   'B_01.02': ['0010', '0020', '0030', '0040', '0050', '0060', '0070', '0080', '0090', '0100', '0110'],
   'B_01.03': ['0010', '0020', '0030', '0040'],
