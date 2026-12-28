@@ -444,7 +444,7 @@ function EditeurSection({ annee, section, lectureSeule, onChangement, anomalie, 
       )}
 
       {edition && (
-        <div ref={refFormulaire} className="mb-6 p-4 rounded-xl border dark:border-gray-700 bg-gray-50 dark:bg-gray-800/50 scroll-mt-[calc(var(--entete)+1rem)]">
+        <div ref={refFormulaire} className="apparition-formulaire mb-6 p-4 rounded-xl border dark:border-gray-700 bg-gray-50 dark:bg-gray-800/50 scroll-mt-[calc(var(--entete)+1rem)]">
           <h4 className="font-medium mb-3">{edition.original ? 'Modifier la ligne' : 'Nouvelle ligne'}</h4>
           {champsACorriger.size > 0 && (
             <p className="mb-3 text-sm text-red-700 dark:text-red-300">
