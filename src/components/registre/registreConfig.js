@@ -279,6 +279,7 @@ export const SECTIONS = [
     code: 'B_03.01',
     title: 'Signataires (réception)',
     pk: ['reference_contrat', 'lei_entite'],
+    intro: "Chaque nouveau contrat y est rattaché automatiquement à l'entité qui tient le registre. Modifiez ou supprimez la ligne si un autre signataire doit être déclaré : elle ne sera pas recréée.",
     fields: [
       { name: 'reference_contrat', label: 'Contrat', code: 'B_03.01.0010', type: 'fk', fk: fkContrat, required: true, list: true },
       // Registre individuel : l'entité signataire est en principe l'entité qui tient le registre
