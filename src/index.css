@@ -136,7 +136,7 @@
   font-size: 1rem;
   font-weight: 600;
   cursor: pointer;
-  transition: background-color 0.3s, transform 0.3s, box-shadow 0.3s;
+  transition: background-color 0.3s, box-shadow 0.3s;
 }
 
 .login-button:hover {
@@ -247,7 +247,6 @@
   border-radius: 50%;
   width: 18px;
   height: 18px;
-  animation: spin 0.8s linear infinite;
   display: inline-block;
   vertical-align: middle;
 }
@@ -301,15 +300,20 @@ tr.ligne-retrouvee > td {
   .apparition-formulaire { animation: none; }
 }
 
-/* Moins de mouvement si l'utilisateur l'a demandé : animations décoratives coupées,
-   indicateur de chargement conservé mais ralenti */
+/* Moins de mouvement si l'utilisateur l'a demandé : animations décoratives coupées */
 @media (prefers-reduced-motion: reduce) {
   .login-container::before,
   .login-card,
   .login-button:active {
     animation: none;
   }
+}
+/* Mouvements (déplacement du bouton, rotation) réservés à qui n'a rien demandé */
+@media (prefers-reduced-motion: no-preference) {
+  .login-button {
+    transition: background-color 0.3s, transform 0.3s, box-shadow 0.3s;
+  }
   .spinner {
-    animation-duration: 2.4s;
+    animation: spin 0.8s linear infinite;
   }
 }

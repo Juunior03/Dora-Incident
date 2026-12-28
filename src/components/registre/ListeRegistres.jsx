@@ -58,7 +58,7 @@ function FenetreNouvelleAnnee({ annees, onCreer, onFermer }) {
           <label className="flex items-start gap-2 cursor-pointer">
             <input type="radio" name="mode-annee" checked={mode === 'vierge'} onChange={() => setMode('vierge')} className="mt-1" />
             <span>
-              <span className="block">Registre vierge</span>
+              {'Registre vierge'}
               <span className="block text-xs opacity-70">Pour repartir d'un import Excel complet.</span>
             </span>
           </label>
@@ -243,7 +243,7 @@ export default function ListeRegistres({ annees, gestionnaire, onOuvrir, onExpor
     let annule = false;
     setComptes({});
     for (const a of annees) {
-      compter(a.annee)
+      void compter(a.annee)
         .catch(() => ({ erreur: true }))
         .then((c) => { if (!annule) setComptes((prec) => ({ ...prec, [a.annee]: c })); });
     }
