@@ -34,10 +34,8 @@ const LISIBLE_PAR_TYPE = {
   },
   bool: (field, valeur) => (valeur ? 'Oui' : 'Non'),
   boolRequired: (field, valeur) => (valeur ? 'Oui' : 'Non'),
-  number: (field, valeur) => {
-    if (typeof valeur === 'number') return valeur;
-    return Number.isFinite(Number(valeur)) ? Number(valeur) : String(valeur);
-  },
+  // Nombre, ou texte tel quel s'il ne se lit pas comme un nombre
+  number: (field, valeur) => (typeof valeur === 'number' || Number.isFinite(Number(valeur)) ? Number(valeur) : String(valeur)),
   date: (field, valeur) => (/^\d{4}-\d{2}-\d{2}$/.test(String(valeur)) ? { date: String(valeur) } : String(valeur)),
 };
 
