@@ -78,8 +78,8 @@ async function chargerPrestataires() {
   return (code, typeCode) => (typeCode && parCle.get(`${code}|${typeCode}`)) || parCode.get(code) || null;
 }
 
-// Met en attente les lignes refusées et retire de l'attente celles qui sont passées cette fois-ci
-async function mettreEnAttente(rapport) {
+// Lignes refusées par section et référence (motifs cumulés), et références écrites par section
+function collecterResultats(rapport) {
   const rejets = new Map();
   const reussies = new Map(); // section -> références
   for (const e of rapport) {
@@ -97,26 +97,35 @@ async function mettreEnAttente(rapport) {
     if (!reussies.has(section)) reussies.set(section, new Set());
     for (const r of e.reussies || []) reussies.get(section).add(r);
   }
+  return { rejets, reussies };
+}
 
-  const lignes = [...rejets.values()];
-  for (let i = 0; i < lignes.length; i += TAILLE_LOT) {
-    const { error } = await supabase.from('ri_import_rejets').upsert(lignes.slice(i, i + TAILLE_LOT).map(avecAnnee), { onConflict: 'annee,section,reference' });
-    if (error) {
-      const absente = error.code === '42P01' || error.code === 'PGRST205' || /could not find the table/i.test(`${error.message}`);
-      return {
-        nombre: lignes.length,
-        erreur: absente
-          ? "Les lignes refusées n'ont pas pu être mises en attente : appliquez la migration 20261002000000_lignes_en_attente.sql, puis relancez l'import."
-          : `Les lignes refusées n'ont pas pu être mises en attente : ${messageErreur(error)}`,
-      };
-    }
-  }
+function erreurDeMiseEnAttente(error) {
+  const absente = error.code === '42P01' || error.code === 'PGRST205' || /could not find the table/i.test(`${error.message}`);
+  return absente
+    ? "Les lignes refusées n'ont pas pu être mises en attente : appliquez la migration 20261002000000_lignes_en_attente.sql, puis relancez l'import."
+    : `Les lignes refusées n'ont pas pu être mises en attente : ${messageErreur(error)}`;
+}
+
+// Retire de l'attente les lignes écrites cette fois-ci (sauf si elles ont aussi été refusées)
+async function retirerDeLAttente(reussies, rejets) {
   for (const [section, refs] of reussies) {
     const aRetirer = [...refs].filter((r) => !rejets.has(`${section}|${r}`));
     for (let i = 0; i < aRetirer.length; i += 100) {
       await supabase.from('ri_import_rejets').delete().eq('annee', anneeImport).eq('section', section).in('reference', aRetirer.slice(i, i + 100));
     }
   }
+}
+
+// Met en attente les lignes refusées et retire de l'attente celles qui sont passées cette fois-ci
+async function mettreEnAttente(rapport) {
+  const { rejets, reussies } = collecterResultats(rapport);
+  const lignes = [...rejets.values()];
+  for (let i = 0; i < lignes.length; i += TAILLE_LOT) {
+    const { error } = await supabase.from('ri_import_rejets').upsert(lignes.slice(i, i + TAILLE_LOT).map(avecAnnee), { onConflict: 'annee,section,reference' });
+    if (error) return { nombre: lignes.length, erreur: erreurDeMiseEnAttente(error) };
+  }
+  await retirerDeLAttente(reussies, rejets);
   return { nombre: lignes.length, erreur: null };
 }
 

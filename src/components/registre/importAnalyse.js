@@ -402,6 +402,76 @@ function lireDefinitions(lignes, onglet, erreurs) {
 // ---------------------------------------------------------------------------
 // Analyse du classeur
 // ---------------------------------------------------------------------------
+// Format déduit du nom des onglets : modèle d'illustration (RT) ou modèle EBA (B)
+function formatDuClasseur(format, sheet) {
+  if (/^RT/i.test(sheet)) return "modèle d'illustration EBA (onglets RT)";
+  return format === 'inconnu' ? 'modèle EBA (onglets B)' : format;
+}
+
+// Version des colonnes selon les codes présents (anciens modèles 2024 / ITS)
+function cleDeCorrespondance(modele, codes) {
+  if (modele === 'B_05.01' && !codes.includes('0110')) return 'B_05.01@2024';
+  if (modele === 'B_06.01' && codes.includes('0110')) return 'B_06.01@its';
+  return modele;
+}
+
+// Lit une ligne : null si elle est vide, sinon l'enregistrement (avec son motif s'il est en erreur)
+function lireLigne(ligne, i, contexte) {
+  const { sheet, modele, entete, correspondance, libellesActivitesEba, erreurs } = contexte;
+  const enregistrement = { _ligne: i + 1, _onglet: sheet };
+  const erreursLigne = [];
+  const illisibles = new Set();
+  for (const [position, codeCol] of Object.entries(entete.colonnes)) {
+    const regle = correspondance[codeCol];
+    if (!regle) continue;
+    const [champ, lire] = regle;
+    const resultat = lire === 'activite' ? lireActivite(ligne[position], libellesActivitesEba) : lire(ligne[position]);
+    if (resultat.erreur) {
+      erreursLigne.push({ onglet: sheet, ligne: i + 1, colonne: `${modele}.${codeCol}`, champ: libelleChamp(modele, champ), message: `${libelleChamp(modele, champ)} : ${resultat.erreur}` });
+      illisibles.add(champ);
+    } else {
+      enregistrement[champ] = resultat.valeur;
+    }
+  }
+  const obligatoires = OBLIGATOIRES[modele] || [];
+  const manquants = obligatoires.filter((c) => !illisibles.has(c) && (enregistrement[c] === null || enregistrement[c] === undefined));
+  // Une ligne sans aucune valeur lisible pour les champs obligatoires est considérée comme vide
+  if (!erreursLigne.length && manquants.length === obligatoires.length) return null;
+  if (manquants.length) {
+    const libelles = manquants.map((c) => libelleChamp(modele, c));
+    erreursLigne.push({
+      onglet: sheet, ligne: i + 1,
+      message: libelles.length > 1 ? `Champs obligatoires vides : ${libelles.join(', ')}` : `Champ obligatoire vide : ${libelles[0]}`,
+    });
+  }
+  // Une ligne en erreur n'entre pas dans le registre : elle est gardée avec son motif pour
+  // être mise en attente de correction (les valeurs illisibles restent vides)
+  if (erreursLigne.length) {
+    erreurs.push(...erreursLigne);
+    enregistrement._motif = erreursLigne.map((e) => e.message).join(' ; ');
+  }
+  return enregistrement;
+}
+
+// Lit un onglet de données : undefined s'il n'est pas repris, sinon ses enregistrements
+function lireOnglet(sheet, data, modele, libellesActivitesEba, erreurs) {
+  const entete = trouverEntete(data, modele);
+  if (!entete) {
+    erreurs.push({ onglet: sheet, ligne: null, message: "Onglet non lu : la ligne des codes de colonnes (ex. RT.02.02.0010 ou c0010) est introuvable. Gardez la ligne des codes du modèle au-dessus des données." });
+    return undefined;
+  }
+  const correspondance = COLONNES[cleDeCorrespondance(modele, Object.values(entete.colonnes))];
+  if (!correspondance) return undefined;
+  const contexte = { sheet, modele, entete, correspondance, libellesActivitesEba, erreurs };
+  const enregistrements = [];
+  for (let i = debutDesDonnees(data, entete.index); i < data.length; i += 1) {
+    if (estLigneDEntete(data[i])) continue;
+    const enregistrement = lireLigne(data[i], i, contexte);
+    if (enregistrement) enregistrements.push(enregistrement);
+  }
+  return enregistrements;
+}
+
 /**
  * @param feuilles [{ sheet: nom, data: [[cellule, …], …] }] (format de read-excel-file)
  * @param libellesActivitesEba { 'eba_TA:x163': 'Lending activities', … } (facultatif)
@@ -416,122 +486,93 @@ export function analyserClasseur(feuilles, libellesActivitesEba = {}) {
   for (const { sheet, data } of feuilles) {
     const modele = modeleDeLOnglet(sheet);
     if (!modele) continue;
-    if (/^RT/i.test(sheet)) format = "modèle d'illustration EBA (onglets RT)";
-    else if (format === 'inconnu') format = 'modèle EBA (onglets B)';
-
+    format = formatDuClasseur(format, sheet);
     if (modele === 'B_99.01') {
       brut['B_99.01'] = lireDefinitions(data, sheet, erreurs);
-      continue;
+    } else if (modele === 'B_03.02') {
+      ignores.push(`${sheet} : déduit automatiquement des services contractés`);
+    } else {
+      const enregistrements = lireOnglet(sheet, data, modele, libellesActivitesEba, erreurs);
+      if (enregistrements) brut[modele] = enregistrements;
     }
-    if (modele === 'B_03.02') { ignores.push(`${sheet} : déduit automatiquement des services contractés`); continue; }
-
-    const entete = trouverEntete(data, modele);
-    if (!entete) {
-      erreurs.push({ onglet: sheet, ligne: null, message: "Onglet non lu : la ligne des codes de colonnes (ex. RT.02.02.0010 ou c0010) est introuvable. Gardez la ligne des codes du modèle au-dessus des données." });
-      continue;
-    }
-    const codes = Object.values(entete.colonnes);
-    let cle = modele;
-    if (modele === 'B_05.01' && !codes.includes('0110')) cle = 'B_05.01@2024';
-    if (modele === 'B_06.01' && codes.includes('0110')) cle = 'B_06.01@its';
-    const correspondance = COLONNES[cle];
-    if (!correspondance) continue;
-
-    const enregistrements = [];
-    for (let i = debutDesDonnees(data, entete.index); i < data.length; i += 1) {
-      const ligne = data[i];
-      if (estLigneDEntete(ligne)) continue;
-      const enregistrement = { _ligne: i + 1, _onglet: sheet };
-      const erreursLigne = [];
-      const illisibles = new Set();
-      for (const [position, codeCol] of Object.entries(entete.colonnes)) {
-        const regle = correspondance[codeCol];
-        if (!regle) continue;
-        const [champ, lire] = regle;
-        const resultat = lire === 'activite' ? lireActivite(ligne[position], libellesActivitesEba) : lire(ligne[position]);
-        if (resultat.erreur) {
-          erreursLigne.push({ onglet: sheet, ligne: i + 1, colonne: `${modele}.${codeCol}`, champ: libelleChamp(modele, champ), message: `${libelleChamp(modele, champ)} : ${resultat.erreur}` });
-          illisibles.add(champ);
-        } else {
-          enregistrement[champ] = resultat.valeur;
-        }
-      }
-      const obligatoires = OBLIGATOIRES[modele] || [];
-      const manquants = obligatoires.filter((c) => !illisibles.has(c) && (enregistrement[c] === null || enregistrement[c] === undefined));
-      // Une ligne sans aucune valeur lisible pour les champs obligatoires est considérée comme vide
-      if (!erreursLigne.length && manquants.length === obligatoires.length) continue;
-      if (manquants.length) {
-        const libelles = manquants.map((c) => libelleChamp(modele, c));
-        erreursLigne.push({
-          onglet: sheet, ligne: i + 1,
-          message: libelles.length > 1 ? `Champs obligatoires vides : ${libelles.join(', ')}` : `Champ obligatoire vide : ${libelles[0]}`,
-        });
-      }
-      // Une ligne en erreur n'entre pas dans le registre : elle est gardée avec son motif pour
-      // être mise en attente de correction (les valeurs illisibles restent vides)
-      if (erreursLigne.length) {
-        erreurs.push(...erreursLigne);
-        enregistrement._motif = erreursLigne.map((e) => e.message).join(' ; ');
-      }
-      enregistrements.push(enregistrement);
-    }
-    brut[modele] = enregistrements;
   }
 
   return { format, erreurs, ignores, donnees: normaliserDonnees(brut, erreurs) };
 }
 
-// Regroupe les lignes éclatées par pays et prépare les données par table
-function normaliserDonnees(brut, erreurs) {
+// Ajoute à un service déjà vu le motif et les pays d'une autre de ses lignes
+function fusionnerLigneDeService(existant, r) {
+  if (r._motif) existant._motif = existant._motif ? `${existant._motif} ; ${r._motif}` : r._motif;
+  if (r.pays_stockage && !existant.pays_stockage.includes(r.pays_stockage)) existant.pays_stockage.push(r.pays_stockage);
+  if (r.pays_traitement && !existant.pays_traitement.includes(r.pays_traitement)) existant.pays_traitement.push(r.pays_traitement);
+}
+
+// Lignes de services éclatées par pays (B_02.02) regroupées en un service par clé
+function regrouperServices(lignes) {
   const services = new Map();
-  for (const r of brut['B_02.02'] || []) {
+  for (const r of lignes) {
     const cle = [r.reference_contrat, r.lei_entite, r.prestataire_code, r.fonction_id, r.type_service].join('|');
     const existant = services.get(cle);
     if (existant) {
-      if (r._motif) existant._motif = existant._motif ? `${existant._motif} ; ${r._motif}` : r._motif;
-      if (r.pays_stockage && !existant.pays_stockage.includes(r.pays_stockage)) existant.pays_stockage.push(r.pays_stockage);
-      if (r.pays_traitement && !existant.pays_traitement.includes(r.pays_traitement)) existant.pays_traitement.push(r.pays_traitement);
-      continue;
+      fusionnerLigneDeService(existant, r);
+    } else {
+      services.set(cle, {
+        ...r,
+        pays_stockage: r.pays_stockage ? [r.pays_stockage] : [],
+        pays_traitement: r.pays_traitement ? [r.pays_traitement] : [],
+      });
     }
-    services.set(cle, {
-      ...r,
-      pays_stockage: r.pays_stockage ? [r.pays_stockage] : [],
-      pays_traitement: r.pays_traitement ? [r.pays_traitement] : [],
-    });
   }
-  // Succursales utilisatrices (B_04.01) reportées sur les services correspondants
-  for (const r of brut['B_04.01'] || []) {
+  return services;
+}
+
+// Succursales utilisatrices (B_04.01) reportées sur les services correspondants
+// Rattache la succursale à tous les services du même contrat et de la même entité ; faux si aucun
+function rattacherSuccursale(services, r, succursale) {
+  let trouve = false;
+  for (const s of services.values()) {
+    if (s.reference_contrat === r.reference_contrat && s.lei_entite === r.lei_entite) {
+      s.succursale_code = succursale;
+      trouve = true;
+    }
+  }
+  return trouve;
+}
+
+function reporterSuccursales(lignes, services, erreurs) {
+  for (const r of lignes) {
     if (r._motif) continue; // déjà signalée dans la liste des problèmes
     const succursale = r.succursale_code && normaliser(r.succursale_code) !== 'not applicable' ? r.succursale_code : null;
     if (!succursale) continue;
-    let trouve = false;
-    for (const s of services.values()) {
-      if (s.reference_contrat === r.reference_contrat && s.lei_entite === r.lei_entite) {
-        s.succursale_code = succursale;
-        trouve = true;
-      }
-    }
-    if (!trouve) {
+    if (!rattacherSuccursale(services, r, succursale)) {
       erreurs.push({ onglet: r._onglet, ligne: r._ligne, message: `Succursale ${succursale} non reprise : aucun service contracté pour le contrat ${r.reference_contrat} et l'entité ${r.lei_entite}` });
     }
   }
+}
+
+// Valeurs par défaut prévues par le règlement (« 9999-12-31 » = sans objet / en cours)
+const parDefaut = (lignes, champs) => lignes.map((l) => {
+  const r = { ...l };
+  for (const [champ, valeur] of Object.entries(champs)) if (r[champ] === null || r[champ] === undefined) r[champ] = valeur;
+  return r;
+});
+
+// Sans groupe, le modèle répète le propre code du prestataire : pas de maison mère à rattacher
+const prestataireSansAutoRattachement = (p) => ({
+  ...p,
+  nom_latin: p.nom_latin ?? p.raison_sociale,
+  mere_code: p.mere_code && !(p.mere_code === p.code && (p.mere_type_code ?? p.type_code) === p.type_code) ? p.mere_code : null,
+});
+
+// Regroupe les lignes éclatées par pays et prépare les données par table
+function normaliserDonnees(brut, erreurs) {
+  const services = regrouperServices(brut['B_02.02'] || []);
+  reporterSuccursales(brut['B_04.01'] || [], services, erreurs);
   for (const s of services.values()) {
     if (!s.pays_stockage.length) s.pays_stockage = null;
     if (!s.pays_traitement.length) s.pays_traitement = null;
   }
-
-  // Valeurs par défaut prévues par le règlement (« 9999-12-31 » = sans objet / en cours)
-  const parDefaut = (lignes, champs) => lignes.map((l) => {
-    const r = { ...l };
-    for (const [champ, valeur] of Object.entries(champs)) if (r[champ] === null || r[champ] === undefined) r[champ] = valeur;
-    return r;
-  });
-  const prestataires = (brut['B_05.01'] || []).map((p) => ({
-    ...p,
-    nom_latin: p.nom_latin ?? p.raison_sociale,
-    // Sans groupe, le modèle répète le propre code du prestataire : pas de maison mère à rattacher
-    mere_code: p.mere_code && !(p.mere_code === p.code && (p.mere_type_code ?? p.type_code) === p.type_code) ? p.mere_code : null,
-  }));
+  const prestataires = (brut['B_05.01'] || []).map(prestataireSansAutoRattachement);
 
   return {
     teneur: (brut['B_01.01'] || []).slice(0, 1),
