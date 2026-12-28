@@ -38,7 +38,7 @@ export default function NotePersonnelle({ annee, section, ligne, texte, onChange
   }
 
   return (
-    <div className="mt-4 p-3 rounded-lg bg-amber-50/70 dark:bg-amber-900/15 border border-amber-200/70 dark:border-amber-800/40">
+    <div data-note-personnelle className="mt-4 p-3 rounded-lg transition-shadow scroll-mt-[calc(var(--entete)+1rem)] bg-amber-50/70 dark:bg-amber-900/15 border border-amber-200/70 dark:border-amber-800/40">
       <div className="flex items-center justify-between gap-2 mb-1.5">
         <label htmlFor={`note-${section}-${ligne}`} className="text-xs font-medium text-amber-900 dark:text-amber-200">
           🔒 Note personnelle <span className="font-normal opacity-70">— visible par vous seul, non transmise à l&apos;ACPR</span>
