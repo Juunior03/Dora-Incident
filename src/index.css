@@ -282,3 +282,12 @@
 .defilement-discret.defilement-actif::-webkit-scrollbar-thumb {
   background-color: rgba(100, 116, 139, 0.55);
 }
+
+/* Ligne du registre retrouvée après modification : surlignage bref */
+tr.ligne-retrouvee > td {
+  background-color: rgb(254 249 195);
+  transition: background-color 0.4s;
+}
+.dark tr.ligne-retrouvee > td {
+  background-color: rgb(113 63 18 / 0.4);
+}

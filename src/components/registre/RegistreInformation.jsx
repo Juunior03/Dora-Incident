@@ -7,6 +7,7 @@ import { messageErreur } from './erreursBase';
 import { champParCode, codeColonne, codesColonnes, libelleColonne } from './libellesRegistre';
 import { chargerTout, filtrerParRecherche } from './donnees';
 import ChampRecherche from './ChampRecherche';
+import { amenerAuFormulaire, montrerLigne } from './defilement';
 import Champ from './ChampFormulaire';
 import { formulaireVide, versBase, versFormulaire } from './formulaire';
 import ListeRegistres from './ListeRegistres';
@@ -93,6 +94,9 @@ function EditeurSection({ annee, section, lectureSeule, onChangement, anomalie, 
   const [enregistrement, setEnregistrement] = useState(false);
   const [recherche, setRecherche] = useState('');
   const [ajoutAnnuaire, setAjoutAnnuaire] = useState(false);
+  const refFormulaire = useRef(null);
+  const [ligneAMontrer, setLigneAMontrer] = useState(null);
+  const cleLigne = (ligne) => section.pk.map((c) => ligne[c]).join('|');
   const [info, setInfo] = useState('');
   // Lignes importées en attente pour ce tableau (ri_import_rejets) : elles n'y figurent pas encore
   const [enAttente, setEnAttente] = useState(0);
@@ -238,6 +242,10 @@ function EditeurSection({ annee, section, lectureSeule, onChangement, anomalie, 
       setErreur(messageErreur(error));
       return;
     }
+    // Ligne retrouvée après l'enregistrement, sous sa clé éventuellement modifiée
+    // (clé saisie dans le formulaire, sinon celle de la ligne d'origine, ex. identifiant technique)
+    const aMontrer = section.pk.every((c) => payload[c] != null) ? payload : edition.original;
+    setLigneAMontrer(aMontrer ? cleLigne(aMontrer) : null);
     setEdition(null);
     // Ligne en attente corrigée : elle a rejoint le registre, on la retire de l'attente
     if (cible.rejet && !rejetTraite && (await retirerRejet())) setRejetTraite('enregistre');
@@ -287,17 +295,26 @@ function EditeurSection({ annee, section, lectureSeule, onChangement, anomalie, 
     }
     return set;
   }, [anomalie, edition, lectureSeule, section, fkOptions, champsVises]);
-  // Le premier champ à corriger est amené à l'écran à l'ouverture du formulaire
-  const formulaireOuvert = Boolean(edition);
+  // À l'ouverture du formulaire (ou d'une autre ligne) : le premier champ à corriger s'il y en a,
+  // sinon le formulaire lui-même, est amené à l'écran
+  const jetonFormulaire = edition ? (edition.original ? cleLigne(edition.original) : 'nouvelle') : null;
   useEffect(() => {
-    if (!formulaireOuvert || !anomalie) return;
-    const el = document.querySelector('[data-a-corriger]');
+    if (!jetonFormulaire) return;
+    const el = anomalie ? document.querySelector('[data-a-corriger]') : null;
     if (el) {
       el.scrollIntoView({ block: 'center', behavior: 'smooth' });
       el.querySelector('input, select, textarea')?.focus({ preventScroll: true });
+    } else {
+      amenerAuFormulaire(refFormulaire.current);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [formulaireOuvert]);
+  }, [jetonFormulaire]);
+  // À la fermeture : retour sur la ligne modifiée, une fois le tableau rechargé
+  useEffect(() => {
+    if (!ligneAMontrer || chargement || edition) return;
+    montrerLigne(ligneAMontrer);
+    setLigneAMontrer(null);
+  }, [ligneAMontrer, chargement, edition, lignes]);
 
   const colonnes = section.fields.filter((f) => f.list);
   // Recherche sur les valeurs affichées (libellés des listes) et les valeurs brutes de chaque champ
@@ -427,7 +444,7 @@ function EditeurSection({ annee, section, lectureSeule, onChangement, anomalie, 
       )}
 
       {edition && (
-        <div className="mb-6 p-4 rounded-xl border dark:border-gray-700 bg-gray-50 dark:bg-gray-800/50">
+        <div ref={refFormulaire} className="mb-6 p-4 rounded-xl border dark:border-gray-700 bg-gray-50 dark:bg-gray-800/50 scroll-mt-[calc(var(--entete)+1rem)]">
           <h4 className="font-medium mb-3">{edition.original ? 'Modifier la ligne' : 'Nouvelle ligne'}</h4>
           {champsACorriger.size > 0 && (
             <p className="mb-3 text-sm text-red-700 dark:text-red-300">
@@ -450,7 +467,7 @@ function EditeurSection({ annee, section, lectureSeule, onChangement, anomalie, 
             ))}
           </div>
           <div className="mt-4 flex justify-end gap-2">
-            <button onClick={() => { setEdition(null); setErreur(''); }} className="px-4 py-2 rounded-lg bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 transition-colors">
+            <button onClick={() => { setLigneAMontrer(edition.original ? cleLigne(edition.original) : null); setEdition(null); setErreur(''); }} className="px-4 py-2 rounded-lg bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 transition-colors">
               {lectureSeule ? 'Fermer' : 'Annuler'}
             </button>
             {!lectureSeule && (
@@ -483,7 +500,7 @@ function EditeurSection({ annee, section, lectureSeule, onChangement, anomalie, 
             </thead>
             <tbody>
               {lignesFiltrees.map((ligne) => (
-                <tr key={section.pk.map((c) => ligne[c]).join('|')} className="border-b dark:border-gray-800 align-top">
+                <tr key={cleLigne(ligne)} data-ligne={cleLigne(ligne)} className="border-b dark:border-gray-800 align-top">
                   {colonnes.map((f) => <td key={f.name} className="py-2 pr-4">{libelle(f, ligne[f.name])}</td>)}
                   <td className="py-2 whitespace-nowrap text-right">
                     <button onClick={() => ouvrir(ligne)} className="px-3 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 mr-2">

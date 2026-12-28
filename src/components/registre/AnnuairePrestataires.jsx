@@ -1,7 +1,7 @@
 // Annuaire des prestataires TIC : outil de travail du gestionnaire, distinct du registre
 // d'information. Un prestataire y est saisi une fois pour toutes les années, avec des informations
 // internes et un statut (actif, inactif, archivé). Rien n'est transmis à l'ACPR.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import { supabase } from '../../supabaseClient';
 import { ANNUAIRE, STATUTS_ANNUAIRE } from './registreConfig';
@@ -10,6 +10,7 @@ import { chargerAnnuaire, filtrerParRecherche } from './donnees';
 import { formulaireVide, versBase, versFormulaire } from './formulaire';
 import Champ from './ChampFormulaire';
 import ChampRecherche from './ChampRecherche';
+import { amenerAuFormulaire, montrerLigne } from './defilement';
 
 const CLASSES_STATUT = {
   actif: 'bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-200',
@@ -29,6 +30,18 @@ export default function AnnuairePrestataires({ gestionnaire }) {
   const [recherche, setRecherche] = useState('');
   const [edition, setEdition] = useState(null); // { original, valeurs }
   const [enregistrement, setEnregistrement] = useState(false);
+  const refFormulaire = useRef(null);
+  const [ficheAMontrer, setFicheAMontrer] = useState(null);
+  // Formulaire amené à l'écran à son ouverture ; fiche retrouvée et surlignée à sa fermeture
+  const jetonFormulaire = edition ? edition.original?.id ?? 'nouvelle' : null;
+  useEffect(() => {
+    if (jetonFormulaire) amenerAuFormulaire(refFormulaire.current);
+  }, [jetonFormulaire]);
+  useEffect(() => {
+    if (!ficheAMontrer || edition) return;
+    montrerLigne(ficheAMontrer);
+    setFicheAMontrer(null);
+  }, [ficheAMontrer, edition, fiches]);
 
   const charger = useCallback(async () => {
     const [{ data, error }, p] = await Promise.all([chargerAnnuaire(), supabase.rpc('ri_presence_prestataires')]);
@@ -70,14 +83,17 @@ export default function AnnuairePrestataires({ gestionnaire }) {
     }
     const payload = Object.fromEntries(ANNUAIRE.fields.map((f) => [f.name, versBase(f, edition.valeurs[f.name])]));
     setEnregistrement(true);
-    const { error } = edition.original
-      ? await supabase.from(ANNUAIRE.table).update(payload).eq('id', edition.original.id)
-      : await supabase.from(ANNUAIRE.table).insert(payload);
+    const { data, error } = edition.original
+      ? await supabase.from(ANNUAIRE.table).update(payload).eq('id', edition.original.id).select('id')
+      : await supabase.from(ANNUAIRE.table).insert(payload).select('id');
     setEnregistrement(false);
     if (error) {
       setErreur(messageErreur(error));
       return;
     }
+    // La fiche reste visible : le filtre suit son statut s'il ne l'affiche plus
+    if (filtre && filtre !== payload.statut) setFiltre(payload.statut);
+    setFicheAMontrer(data?.[0]?.id ?? edition.original?.id ?? null);
     setEdition(null);
     await charger();
   };
@@ -118,7 +134,7 @@ export default function AnnuairePrestataires({ gestionnaire }) {
       {erreur && <div className="mb-4 p-3 rounded-lg bg-red-50 dark:bg-red-900/30 text-red-700 dark:text-red-300 text-sm">{erreur}</div>}
 
       {edition && (
-        <div className="mb-6 p-4 rounded-xl border dark:border-gray-700 bg-gray-50 dark:bg-gray-800/50">
+        <div ref={refFormulaire} className="mb-6 p-4 rounded-xl border dark:border-gray-700 bg-gray-50 dark:bg-gray-800/50 scroll-mt-[calc(var(--entete)+1rem)]">
           <h4 className="font-medium mb-3">{edition.original ? edition.original.nom_latin : 'Nouveau prestataire'}</h4>
           <p className="text-xs font-medium uppercase tracking-wide opacity-60 mb-2">Identité</p>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -150,7 +166,7 @@ export default function AnnuairePrestataires({ gestionnaire }) {
               )}
             </span>
             <span className="flex gap-2">
-              <button type="button" onClick={() => { setEdition(null); setErreur(''); }} className="px-4 py-2 rounded-lg bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 transition-colors">
+              <button type="button" onClick={() => { setFicheAMontrer(edition.original?.id ?? null); setEdition(null); setErreur(''); }} className="px-4 py-2 rounded-lg bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 transition-colors">
                 {lectureSeule ? 'Fermer' : 'Annuler'}
               </button>
               {!lectureSeule && (
@@ -196,7 +212,7 @@ export default function AnnuairePrestataires({ gestionnaire }) {
               {affichees.map((f) => {
                 const annees = presence.get(cleCode(f)) || [];
                 return (
-                  <tr key={f.id} className="border-b dark:border-gray-800 align-top">
+                  <tr key={f.id} data-ligne={f.id} className="border-b dark:border-gray-800 align-top">
                     <td className="py-2 pr-4">
                       <span className="font-medium">{f.nom_latin}</span>
                       {f.raison_sociale !== f.nom_latin && <span className="block text-xs opacity-60">{f.raison_sociale}</span>}
