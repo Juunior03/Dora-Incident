@@ -88,6 +88,18 @@ select * from (values
      coalesce((select string_agg(annee || ' (' || case statut when 'cloture' then 'clôturé' else 'ouvert' end || ')', ', ' order by annee)
                from public.registre_annees), 'aucune'), '-',
      true),
+  ('Annuaire des prestataires (table protégée, alimentée par les registres)',
+     case when to_regclass('public.prestataires_annuaire') is null then 'ABSENT'
+          else (select count(*) from pg_policies where tablename = 'prestataires_annuaire')::text || ' règles, '
+               || (select count(*) from pg_trigger where not tgisinternal and tgname = 'vers_annuaire')::text || ' lien' end,
+     '4 règles, 1 lien',
+     to_regclass('public.prestataires_annuaire') is not null
+     and (select count(*) from pg_policies where tablename = 'prestataires_annuaire') = 4
+     and (select count(*) from pg_trigger where not tgisinternal and tgname = 'vers_annuaire') = 1),
+  ('info : annuaire des prestataires',
+     coalesce((select string_agg(n || ' ' || case statut when 'actif' then 'actif(s)' when 'inactif' then 'inactif(s)' else 'archivé(s)' end, ', ')
+               from (select statut, count(*) n from public.prestataires_annuaire group by statut) x), 'vide'), '-',
+     true),
   ('info : comptes hors domaine @actionlogement.fr',
      coalesce((select string_agg(email, ', ') from public.users where lower(email) !~ '@actionlogement\.fr$'), 'aucun'), 'aucun (sinon à supprimer)',
      true),
