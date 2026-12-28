@@ -15,6 +15,7 @@ import ListeRegistres from './ListeRegistres';
 import AnnuairePrestataires from './AnnuairePrestataires';
 import AjoutDepuisAnnuaire from './AjoutDepuisAnnuaire';
 import MesNotes from './MesNotes';
+import RechercheRegistre from './RechercheRegistre';
 import { chargerRolesPrestataires, correspondAuFiltre, FILTRES_ROLE, ROLES } from './rolesPrestataires';
 import RapportAnomalies from './RapportAnomalies';
 import ExportAcpr from './ExportAcpr';
@@ -88,14 +89,14 @@ function cibleAnomalie(sectionKey, anomalie, lignes, fkOptions, section) {
   }
 }
 
-function EditeurSection({ annee, section, lectureSeule, onChangement, anomalie, onRetourRapport, ligneAOuvrir }) {
+function EditeurSection({ annee, section, lectureSeule, onChangement, anomalie, onRetourRapport, ligneAOuvrir, versLaNote = true, rechercheInitiale = '' }) {
   const [lignes, setLignes] = useState([]);
   const [chargement, setChargement] = useState(true);
   const [erreur, setErreur] = useState('');
   const [fkOptions, setFkOptions] = useState({});
   const [edition, setEdition] = useState(null); // { original: ligne|null, valeurs }
   const [enregistrement, setEnregistrement] = useState(false);
-  const [recherche, setRecherche] = useState('');
+  const [recherche, setRecherche] = useState(rechercheInitiale);
   const [ajoutAnnuaire, setAjoutAnnuaire] = useState(false);
   const [notes, setNotes] = useState(new Map()); // notes personnelles du compte connecté, par clé de ligne
   // Tableau B_05.01 : rôle déduit de chaque ligne (prestataire direct, sous-traitant, mère ultime)
@@ -317,7 +318,7 @@ function EditeurSection({ annee, section, lectureSeule, onChangement, anomalie, 
     setLigneOuverte(ligneAOuvrir);
     const ligne = lignes.find((l) => cleLigne(l) === ligneAOuvrir);
     if (ligne) {
-      setVersNote(true);
+      setVersNote(versLaNote);
       ouvrir(ligne);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -648,6 +649,8 @@ EditeurSection.propTypes = {
   anomalie: PropTypes.object,
   onRetourRapport: PropTypes.func,
   ligneAOuvrir: PropTypes.string,
+  versLaNote: PropTypes.bool,
+  rechercheInitiale: PropTypes.string,
 };
 
 // Barre de défilement visible pendant le défilement, masquée 3 s après le dernier mouvement
@@ -726,8 +729,30 @@ export default function RegistreInformation({ roleRegistre }) {
     globalThis.history.pushState(null, '', `#registre/${n.annee}/${n.section}`);
     setAnomalieCible(null);
     setLigneCible(n.ligne);
+    setVersLaNote(true);
+    setRechercheCible('');
     setActive(n.section);
     setAnnee(n.annee);
+  };
+  // Recherche dans tout le registre : ouverture d'une ligne, ou d'un tableau filtré sur le texte cherché
+  const [versLaNote, setVersLaNote] = useState(true);
+  const [rechercheCible, setRechercheCible] = useState('');
+  const [jetonCible, setJetonCible] = useState(0); // rouvre la ligne même si on la choisit deux fois de suite
+  const ouvrirLigneTrouvee = (cle, ligne) => {
+    globalThis.history.pushState(null, '', `#registre/${annee}/${cle}`);
+    setAnomalieCible(null);
+    setRechercheCible('');
+    setVersLaNote(false);
+    setLigneCible(ligne);
+    setJetonCible((j) => j + 1);
+    setActive(cle);
+  };
+  const ouvrirTableauFiltre = (cle, texte) => {
+    globalThis.history.pushState(null, '', `#registre/${annee}/${cle}`);
+    setAnomalieCible(null);
+    setLigneCible(null);
+    setRechercheCible(texte);
+    setActive(cle);
   };
   const retourListe = () => {
     globalThis.history.pushState(null, '', '#registre');
@@ -788,6 +813,7 @@ export default function RegistreInformation({ roleRegistre }) {
   const ouvrirSection = (cle, anomalie = null) => {
     setAnomalieCible(anomalie);
     setLigneCible(null);
+    setRechercheCible('');
     setActive(cle);
   };
 
@@ -870,6 +896,7 @@ export default function RegistreInformation({ roleRegistre }) {
           Clôturé{courante.cloture_le ? ` le ${new Date(courante.cloture_le).toLocaleDateString('fr-FR')}` : ''} : consultation seule
         </span>
       )}
+      <RechercheRegistre key={annee} annee={annee} onOuvrirLigne={ouvrirLigneTrouvee} onOuvrirTableau={ouvrirTableauFiltre} />
     </div>
     <div className="grid grid-cols-12 gap-6">
       <aside className="col-span-3">
@@ -956,7 +983,7 @@ export default function RegistreInformation({ roleRegistre }) {
         )}
         {![RAPPORT, EXPORT, IMPORT].includes(active) && (
           <EditeurSection
-            key={`${annee}|${section.key}|${anomalieCible?.reference ?? ''}|${anomalieCible?.message ?? ''}|${ligneCible ?? ''}`}
+            key={`${annee}|${section.key}|${anomalieCible?.reference ?? ''}|${anomalieCible?.message ?? ''}|${ligneCible ?? ''}|${rechercheCible}|${jetonCible}`}
             annee={annee}
             section={section}
             lectureSeule={lectureSeule}
@@ -964,6 +991,8 @@ export default function RegistreInformation({ roleRegistre }) {
             anomalie={anomalieCible}
             onRetourRapport={() => ouvrirSection(RAPPORT)}
             ligneAOuvrir={ligneCible}
+            versLaNote={versLaNote}
+            rechercheInitiale={rechercheCible}
           />
         )}
       </section>
