@@ -291,3 +291,15 @@ tr.ligne-retrouvee > td {
 .dark tr.ligne-retrouvee > td {
   background-color: rgb(113 63 18 / 0.4);
 }
+
+/* Formulaire du registre et de l'annuaire : apparition en fondu */
+@keyframes apparition-formulaire {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: none; }
+}
+.apparition-formulaire {
+  animation: apparition-formulaire 0.3s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .apparition-formulaire { animation: none; }
+}

@@ -134,7 +134,7 @@ export default function AnnuairePrestataires({ gestionnaire }) {
       {erreur && <div className="mb-4 p-3 rounded-lg bg-red-50 dark:bg-red-900/30 text-red-700 dark:text-red-300 text-sm">{erreur}</div>}
 
       {edition && (
-        <div ref={refFormulaire} className="mb-6 p-4 rounded-xl border dark:border-gray-700 bg-gray-50 dark:bg-gray-800/50 scroll-mt-[calc(var(--entete)+1rem)]">
+        <div ref={refFormulaire} className="apparition-formulaire mb-6 p-4 rounded-xl border dark:border-gray-700 bg-gray-50 dark:bg-gray-800/50 scroll-mt-[calc(var(--entete)+1rem)]">
           <h4 className="font-medium mb-3">{edition.original ? edition.original.nom_latin : 'Nouveau prestataire'}</h4>
           <p className="text-xs font-medium uppercase tracking-wide opacity-60 mb-2">Identité</p>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
