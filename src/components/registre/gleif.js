@@ -9,11 +9,11 @@ const TAILLE_LOT = 100;
 const STATUTS_OK = ['ISSUED', 'PENDING_TRANSFER', 'PENDING_ARCHIVAL'];
 
 // Recense les LEI à vérifier dans le registre, avec l'endroit où ils sont déclarés
-export async function collecterLei() {
+export async function collecterLei(annee) {
   const [teneur, entites, prestataires] = await Promise.all([
-    supabase.from('ri_teneur_registre').select('lei, pays'),
-    supabase.from('ri_entites').select('lei, pays, lei_mere_directe'),
-    supabase.from('ri_prestataires').select('code, type_code, code_supp, type_code_supp'),
+    supabase.from('ri_teneur_registre').select('lei, pays').eq('annee', annee),
+    supabase.from('ri_entites').select('lei, pays, lei_mere_directe').eq('annee', annee),
+    supabase.from('ri_prestataires').select('code, type_code, code_supp, type_code_supp').eq('annee', annee),
   ]);
   const erreur = teneur.error || entites.error || prestataires.error;
   if (erreur) throw erreur;

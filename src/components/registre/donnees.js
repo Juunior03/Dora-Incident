@@ -6,11 +6,12 @@ import { SECTIONS } from './registreConfig';
 // pour que les pages ne se chevauchent pas
 const TAILLE_PAGE = 1000;
 
-export async function chargerTout(table) {
+export async function chargerTout(table, annee) {
   const cle = SECTIONS.find((s) => s.table === table)?.pk ?? [];
   let lignes = [];
   for (let debut = 0; ; debut += TAILLE_PAGE) {
     let requete = supabase.from(table).select('*').range(debut, debut + TAILLE_PAGE - 1);
+    if (annee) requete = requete.eq('annee', annee); // registre de l'année affichée
     for (const colonne of cle) requete = requete.order(colonne);
     const { data, error } = await requete;
     if (error) return { data: null, error };

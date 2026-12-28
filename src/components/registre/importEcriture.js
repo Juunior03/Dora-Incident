@@ -10,6 +10,10 @@ import { messageErreur } from './erreursBase';
 
 const TAILLE_LOT = 200;
 
+// Année du registre dans laquelle le fichier est importé (fixée au début de importerDonnees)
+let anneeImport = null;
+const avecAnnee = (payload) => ({ ...payload, annee: anneeImport });
+
 // Libellé affiché, tableau de l'application et modèle EBA : les noms des tables restent internes
 const TABLES = {
   ri_teneur_registre: ['B_01.01 – Entité tenant le registre', 'teneur', 'B_01.01'],
@@ -46,7 +50,7 @@ async function ecrireLot(table, lignes, conflit, reference, rapport) {
 
   for (let i = 0; i < valides.length; i += TAILLE_LOT) {
     const lot = valides.slice(i, i + TAILLE_LOT);
-    const { error } = await supabase.from(table).upsert(lot.map((l) => l.payload), { onConflict: conflit });
+    const { error } = await supabase.from(table).upsert(lot.map((l) => avecAnnee(l.payload)), { onConflict: `annee,${conflit}` });
     if (!error) {
       etape.ecrits += lot.length;
       etape.reussies.push(...lot.map(ref));
@@ -54,7 +58,7 @@ async function ecrireLot(table, lignes, conflit, reference, rapport) {
     }
     // Lot refusé : ligne par ligne pour isoler les lignes en erreur
     for (const l of lot) {
-      const res = await supabase.from(table).upsert([l.payload], { onConflict: conflit });
+      const res = await supabase.from(table).upsert([avecAnnee(l.payload)], { onConflict: `annee,${conflit}` });
       if (res.error) refus(l, messageErreur(res.error));
       else {
         etape.ecrits += 1;
@@ -66,7 +70,7 @@ async function ecrireLot(table, lignes, conflit, reference, rapport) {
 }
 
 async function chargerPrestataires() {
-  const { data, error } = await supabase.from('ri_prestataires').select('id, code, type_code');
+  const { data, error } = await supabase.from('ri_prestataires').select('id, code, type_code').eq('annee', anneeImport);
   if (error) throw error;
   const parCle = new Map(data.map((p) => [`${p.code}|${p.type_code}`, p.id]));
   const parCode = new Map();
@@ -96,7 +100,7 @@ async function mettreEnAttente(rapport) {
 
   const lignes = [...rejets.values()];
   for (let i = 0; i < lignes.length; i += TAILLE_LOT) {
-    const { error } = await supabase.from('ri_import_rejets').upsert(lignes.slice(i, i + TAILLE_LOT), { onConflict: 'section,reference' });
+    const { error } = await supabase.from('ri_import_rejets').upsert(lignes.slice(i, i + TAILLE_LOT).map(avecAnnee), { onConflict: 'annee,section,reference' });
     if (error) {
       const absente = error.code === '42P01' || error.code === 'PGRST205' || /could not find the table/i.test(`${error.message}`);
       return {
@@ -110,7 +114,7 @@ async function mettreEnAttente(rapport) {
   for (const [section, refs] of reussies) {
     const aRetirer = [...refs].filter((r) => !rejets.has(`${section}|${r}`));
     for (let i = 0; i < aRetirer.length; i += 100) {
-      await supabase.from('ri_import_rejets').delete().eq('section', section).in('reference', aRetirer.slice(i, i + 100));
+      await supabase.from('ri_import_rejets').delete().eq('annee', anneeImport).eq('section', section).in('reference', aRetirer.slice(i, i + 100));
     }
   }
   return { nombre: lignes.length, erreur: null };
@@ -119,10 +123,13 @@ async function mettreEnAttente(rapport) {
 /**
  * @param donnees résultat de analyserClasseur().donnees
  * @param onEtape (libellé) => void, pour afficher la progression
+ * @param annee année du registre dans laquelle importer
  * @returns { etapes: [{ libelle, lus, ecrits, erreurs: [{ reference, message }] }],
  *            attente: { nombre, erreur } }
  */
-export async function importerDonnees(donnees, onEtape = () => {}) {
+export async function importerDonnees(donnees, onEtape = () => {}, annee) {
+  if (!annee) throw new Error('Année du registre non précisée pour l\'import.');
+  anneeImport = annee;
   const rapport = [];
   // Les lignes en erreur à la lecture du fichier gardent leurs valeurs pour la mise en attente
   const ligne = (source, payload, erreur = source._motif) => ({ ...source, payload, ...(erreur ? { _erreur: erreur } : {}) });
@@ -160,7 +167,7 @@ export async function importerDonnees(donnees, onEtape = () => {}) {
       refus(`L'entreprise mère ultime « ${p.mere_code} » n'existe pas dans « Prestataires TIC » : ajoutez-la, puis choisissez-la comme entreprise mère ultime`);
       continue;
     }
-    const { error } = await supabase.from('ri_prestataires').update({ mere_ultime_id: idMere }).eq('id', id);
+    const { error } = await supabase.from('ri_prestataires').update({ mere_ultime_id: idMere }).eq('annee', anneeImport).eq('id', id);
     if (error) refus(messageErreur(error));
     else meres.ecrits += 1;
   }

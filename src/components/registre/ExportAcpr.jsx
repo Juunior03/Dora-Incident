@@ -17,13 +17,12 @@ const TABLES = {
 
 const inputClasses = 'mt-1 p-2 rounded-lg border dark:border-gray-600 bg-white dark:bg-gray-800 w-full';
 const aujourdhui = () => new Date().toISOString().slice(0, 10);
-const finAnneePrecedente = () => `${new Date().getFullYear() - 1}-12-31`;
 
-async function chargerRegistre() {
+async function chargerRegistre(annee) {
   const entrees = await Promise.all(
     Object.entries(TABLES).map(async ([cle, table]) => {
       // Lecture complète (l'API ne renvoie que 1 000 lignes par requête)
-      const { data, error } = await chargerTout(table);
+      const { data, error } = await chargerTout(table, annee);
       if (error) throw error;
       return [cle, data];
     }),
@@ -40,9 +39,9 @@ function telecharger(nom, octets) {
   URL.revokeObjectURL(url);
 }
 
-export default function ExportAcpr({ onOuvrirRapport }) {
+export default function ExportAcpr({ annee, onOuvrirRapport }) {
   const [parametres, setParametres] = useState({
-    dateArrete: finAnneePrecedente(),
+    dateArrete: `${annee}-12-31`, // situation arrêtée au 31 décembre de l'année du registre
     dateCommunication: aujourdhui(),
     perimetre: 'IND',
     paysAutorite: 'FR',
@@ -57,9 +56,9 @@ export default function ExportAcpr({ onOuvrirRapport }) {
   useEffect(() => {
     (async () => {
       const [t, a] = await Promise.all([
-        supabase.from('ri_teneur_registre').select('*').maybeSingle(),
+        supabase.from('ri_teneur_registre').select('*').eq('annee', annee).maybeSingle(),
         // Nombre exact calculé par la base (l'API ne renvoie que 1 000 lignes par requête)
-        supabase.rpc('ri_anomalies', {}, { count: 'exact', head: true }).eq('gravite', 'bloquant'),
+        supabase.rpc('ri_anomalies', { p_annee: annee }, { count: 'exact', head: true }).eq('gravite', 'bloquant'),
       ]);
       if (t.error) {
         setErreur(messageErreur(t.error));
@@ -71,7 +70,7 @@ export default function ExportAcpr({ onOuvrirRapport }) {
       // Rapport indisponible (migration non appliquée) : on n'empêche pas l'export
       setBloquants(a.error ? null : a.count);
     })();
-  }, []);
+  }, [annee]);
 
   const modifier = (cle) => (e) => setParametres((p) => ({ ...p, [cle]: e.target.value }));
 
@@ -84,7 +83,7 @@ export default function ExportAcpr({ onOuvrirRapport }) {
     }
     setEnCours(true);
     try {
-      const donnees = await chargerRegistre();
+      const donnees = await chargerRegistre(annee);
       const entiteDeclarante = donnees.entites.find((e) => e.lei === teneur.lei);
       const paquet = construirePaquet(donnees, {
         ...parametres,
@@ -109,7 +108,7 @@ export default function ExportAcpr({ onOuvrirRapport }) {
 
   return (
     <div>
-      <h3 className="text-xl font-semibold">Exporter pour l'ACPR</h3>
+      <h3 className="text-xl font-semibold">Exporter le registre {annee} pour l'ACPR</h3>
       <p className="text-sm opacity-80 mt-1 mb-4">
         Génère le fichier ZIP de remise au format EBA « plain-csv » (taxonomie DPM 4.0) : un fichier CSV par
         modèle B_01.01 à B_99.01, avec les codes EBA et les fichiers techniques attendus par les autorités.
@@ -215,5 +214,6 @@ export default function ExportAcpr({ onOuvrirRapport }) {
 }
 
 ExportAcpr.propTypes = {
+  annee: PropTypes.number.isRequired,
   onOuvrirRapport: PropTypes.func.isRequired,
 };
