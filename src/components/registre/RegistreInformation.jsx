@@ -44,18 +44,66 @@ function vueDeLAdresse({ annuaire, notes }) {
   return notes ? 'notes' : 'registres';
 }
 
-function cibleAnomalie(sectionKey, anomalie, lignes, fkOptions, section) {
-  const ref = anomalie?.reference;
-  if (!anomalie) return {};
-  if (anomalie.rejet_id) {
-    // Ligne importée en attente : ses valeurs pré-remplissent le formulaire, sur la ligne
-    // existante si elle est déjà au registre (même clé), sinon sur une nouvelle ligne
-    const donnees = anomalie.rejet_donnees || {};
-    const parCle = section.pk.every((c) => donnees[c] !== null && donnees[c] !== undefined)
-      ? lignes.find((l) => section.pk.every((c) => String(l[c]) === String(donnees[c]))) : null;
-    const ligne = section.single ? lignes[0] ?? null : parCle ?? cibleAnomalie(sectionKey, { ...anomalie, rejet_id: null }, lignes, fkOptions, section).ligne ?? null;
-    return { ligne, prefill: donnees, rejet: true };
+// Formulaire ouvert : clé de la ligne modifiée, « nouvelle » pour un ajout, null s'il est fermé
+function jetonDuFormulaire(edition, cleLigne) {
+  if (!edition) return null;
+  return edition.original ? cleLigne(edition.original) : 'nouvelle';
+}
+
+// Bandeau des lignes importées en attente pour le tableau affiché
+function messageEnAttente(n) {
+  if (n > 1) {
+    return `${n} lignes importées sont en attente pour ce tableau : elles n’y figurent pas encore et restent signalées comme anomalies bloquantes.`;
   }
+  return '1 ligne importée est en attente pour ce tableau : elle n’y figure pas encore et reste signalée comme anomalie bloquante.';
+}
+
+// Champ à signaler dans le formulaire ouvert depuis une anomalie : obligatoire vide, valeur absente
+// de sa liste, ou champ visé par l'anomalie et pas encore modifié
+const estDansLaListe = (options, v) => options.some((o) => String(o.value) === v);
+function valeurHorsListe(f, v, fkOptions) {
+  if (f.type === 'fk') return !estDansLaListe(fkOptions[f.name] || [], v);
+  if (f.type === 'select') return !estDansLaListe(f.groups ? f.groups.flatMap((g) => g.options) : f.options || [], v);
+  return false;
+}
+function champACorriger(f, edition, fkOptions, champsVises) {
+  const v = String(edition.valeurs[f.name] ?? '').trim();
+  if (f.required && !v) return true;
+  if (v && valeurHorsListe(f, v, fkOptions)) return true;
+  return champsVises.has(f.name) && !edition.modifies?.includes(f.name);
+}
+
+// Ligne importée en attente : ses valeurs pré-remplissent le formulaire, sur la ligne
+// existante si elle est déjà au registre (même clé), sinon sur une nouvelle ligne
+function cibleLigneEnAttente(sectionKey, anomalie, lignes, fkOptions, section) {
+  const donnees = anomalie.rejet_donnees || {};
+  if (section.single) return { ligne: lignes[0] ?? null, prefill: donnees, rejet: true };
+  const parCle = section.pk.every((c) => donnees[c] !== null && donnees[c] !== undefined)
+    ? lignes.find((l) => section.pk.every((c) => String(l[c]) === String(donnees[c]))) : null;
+  const ligne = parCle ?? cibleAnomalie(sectionKey, { ...anomalie, rejet_id: null }, lignes, fkOptions, section).ligne ?? null;
+  return { ligne, prefill: donnees, rejet: true };
+}
+
+// Contrat seul (anomalie sur un contrat entier) : nouvelle ligne pré-remplie avec sa référence
+const cibleContrat = (ref) => ({ ligne: null, prefill: ref ? { reference_contrat: ref } : null });
+
+// Service contracté : « contrat / prestataire [/ fonction] / type de service »
+function cibleService(ref, parts, trouver, idPrestataire) {
+  if (parts.length <= 1) return cibleContrat(ref);
+  const [contrat, code] = parts;
+  const type = parts.at(-1);
+  const fonction = parts.length === 4 ? parts[2] : null;
+  const id = idPrestataire(code);
+  return {
+    ligne: trouver((l) => l.reference_contrat === contrat && l.prestataire_id === id
+      && l.type_service === type && (!fonction || l.fonction_id === fonction)),
+  };
+}
+
+function cibleAnomalie(sectionKey, anomalie, lignes, fkOptions, section) {
+  if (!anomalie) return {};
+  if (anomalie.rejet_id) return cibleLigneEnAttente(sectionKey, anomalie, lignes, fkOptions, section);
+  const ref = anomalie.reference;
   const parts = ref ? ref.split(' / ') : [];
   const idPrestataire = (code) =>
     (fkOptions.prestataire_id || []).find((o) => o.row?.code === code)?.value;
@@ -74,17 +122,8 @@ function cibleAnomalie(sectionKey, anomalie, lignes, fkOptions, section) {
       return { ligne: trouver((l) => l.identifiant === ref) };
     case 'contrats':
       return { ligne: trouver((l) => l.reference === ref) };
-    case 'services': {
-      if (parts.length <= 1) return { ligne: null, prefill: ref ? { reference_contrat: ref } : null };
-      const [contrat, code] = parts;
-      const type = parts.at(-1);
-      const fonction = parts.length === 4 ? parts[2] : null;
-      const id = idPrestataire(code);
-      return {
-        ligne: trouver((l) => l.reference_contrat === contrat && l.prestataire_id === id
-          && l.type_service === type && (!fonction || l.fonction_id === fonction)),
-      };
-    }
+    case 'services':
+      return cibleService(ref, parts, trouver, idPrestataire);
     case 'evaluations': {
       const [contrat, code, type] = parts;
       const id = idPrestataire(code);
@@ -99,7 +138,7 @@ function cibleAnomalie(sectionKey, anomalie, lignes, fkOptions, section) {
     }
     case 'signataires_reception':
     case 'signataires_fourniture':
-      return { ligne: null, prefill: ref ? { reference_contrat: ref } : null };
+      return cibleContrat(ref);
     default:
       return {};
   }
@@ -337,11 +376,7 @@ function EditeurSection({ annee, section, lectureSeule, onChangement, anomalie, 
     const set = new Set();
     if (!anomalie || !edition || lectureSeule) return set;
     for (const f of section.fields) {
-      const v = String(edition.valeurs[f.name] ?? '').trim();
-      if (f.required && !v) set.add(f.name);
-      if (v && f.type === 'fk' && !(fkOptions[f.name] || []).some((o) => String(o.value) === v)) set.add(f.name);
-      if (v && f.type === 'select' && !(f.groups ? f.groups.flatMap((g) => g.options) : f.options || []).some((o) => String(o.value) === v)) set.add(f.name);
-      if (champsVises.has(f.name) && !edition.modifies?.includes(f.name)) set.add(f.name);
+      if (champACorriger(f, edition, fkOptions, champsVises)) set.add(f.name);
     }
     return set;
   }, [anomalie, edition, lectureSeule, section, fkOptions, champsVises]);
@@ -358,8 +393,7 @@ function EditeurSection({ annee, section, lectureSeule, onChangement, anomalie, 
 
   // À l'ouverture du formulaire (ou d'une autre ligne) : la note si on vient de « Mes notes », le
   // premier champ à corriger s'il y en a, sinon le formulaire lui-même, est amené à l'écran
-  let jetonFormulaire = null;
-  if (edition) jetonFormulaire = edition.original ? cleLigne(edition.original) : 'nouvelle';
+  const jetonFormulaire = jetonDuFormulaire(edition, cleLigne);
   useEffect(() => {
     if (!jetonFormulaire) return;
     const note = versNote ? document.querySelector('[data-note-personnelle]') : null;
@@ -446,8 +480,7 @@ function EditeurSection({ annee, section, lectureSeule, onChangement, anomalie, 
       {!chargement && enAttente > 0 && !anomalie && (
         <div className="mb-4 p-3 rounded-lg bg-orange-50 dark:bg-orange-900/30 text-orange-900 dark:text-orange-100 text-sm flex flex-wrap items-center justify-between gap-3">
           <span>
-            {enAttente > 1 ? `${enAttente} lignes importées sont en attente` : '1 ligne importée est en attente'} pour ce tableau :
-            {enAttente > 1 ? ' elles n’y figurent pas encore et restent' : ' elle n’y figure pas encore et reste'} signalée{enAttente > 1 ? 's' : ''} comme anomalie{enAttente > 1 ? 's' : ''} bloquante{enAttente > 1 ? 's' : ''}.
+            {messageEnAttente(enAttente)}
           </span>
           <span className="flex gap-2 shrink-0">
             {onRetourRapport && (
