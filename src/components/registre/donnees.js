@@ -67,7 +67,19 @@ export async function renommerNote(annee, section, ancienne, nouvelle) {
 
 /** Toutes les notes personnelles du compte connecté, la plus récemment modifiée d'abord */
 export async function chargerMesNotes() {
-  return supabase.from('registre_notes').select('id, annee, section, ligne, texte, modifie_le').order('modifie_le', { ascending: false });
+  return supabase.from('registre_notes').select('id, annee, section, ligne, texte, modifie_le, traitee, traitee_le')
+    .order('modifie_le', { ascending: false });
+}
+
+/** Marque une note traitée (rappel effectué) ou de nouveau à traiter */
+export async function marquerNote(id, traitee) {
+  return supabase.from('registre_notes').update({ traitee, traitee_le: traitee ? new Date().toISOString() : null }).eq('id', id);
+}
+
+/** Nombre de notes à traiter du compte connecté (compteur de l'onglet « Mes notes ») */
+export async function compterNotesATraiter() {
+  const { count, error } = await supabase.from('registre_notes').select('id', { count: 'exact', head: true }).eq('traitee', false);
+  return error ? null : count;
 }
 
 export async function supprimerNote(id) {

@@ -1,7 +1,7 @@
 -- =============================================================================
 -- Déploiement du registre d'information DORA sur le Supabase self-hosted (octobre 2026)
 --
--- Contenu : les migrations 20260930000000 à 20261015000000, dans l'ordre (chacune dans sa
+-- Contenu : les migrations 20260930000000 à 20261016000000, dans l'ordre (chacune dans sa
 -- propre transaction). La migration 20260928000000 (durcissement RLS) doit déjà être appliquée.
 -- Le script est rejouable : le relancer après un incident ne crée pas de doublon.
 -- Aucune déclaration d'incident ni aucun commentaire n'est modifié ; les comptes existants
@@ -3753,5 +3753,26 @@ create policy notes_de_leur_auteur on public.registre_notes for all to authentic
   with check (utilisateur = auth.uid() and public.current_registre_role() is not null);
 
 revoke all on function public.registre_notes_horodatage() from public, anon, authenticated;
+
+commit;
+
+-- =============================================================================
+-- 20261016000000_notes_suivi
+-- =============================================================================
+-- Suivi des notes personnelles : « à traiter » ou « traitée »
+--
+-- Une note sert souvent de rappel : son auteur la marque traitée une fois l'action faite. Les notes
+-- traitées restent consultables. Mêmes règles d'accès que les notes (chacun ne voit que les siennes).
+-- Migration idempotente : elle peut être rejouée sans erreur.
+-- Retour arrière : supabase/rollback/20261016000000_notes_suivi_rollback.sql
+
+begin;
+
+set local client_min_messages = warning;
+
+alter table public.registre_notes add column if not exists traitee boolean not null default false;
+alter table public.registre_notes add column if not exists traitee_le timestamptz;
+
+comment on column public.registre_notes.traitee is 'Note marquée traitée par son auteur (rappel effectué)';
 
 commit;
