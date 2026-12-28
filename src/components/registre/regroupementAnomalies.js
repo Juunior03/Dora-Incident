@@ -76,6 +76,13 @@ export function regrouperAnomalies(anomalies) {
   }).sort((x, y) => ORDRE_GRAVITE[x.gravite] - ORDRE_GRAVITE[y.gravite]);
 }
 
+/** Tableau (catégorie) d'une anomalie regroupée ou d'une ligne en attente, pour le filtre du rapport */
+export function tableauDe(element) {
+  if (element.cle?.startsWith('contrat|')) return 'contrats';
+  if (element.cle?.startsWith('service|')) return 'services';
+  return element.navigation?.section ?? element.anomalies?.[0]?.section ?? element.section ?? null;
+}
+
 /** Nombre de lignes à corriger par gravité (gravité la plus forte de chaque ligne) */
 export function compterGroupes(groupes) {
   const n = { bloquant: 0, avertissement: 0, information: 0 };

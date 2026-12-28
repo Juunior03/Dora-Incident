@@ -7,7 +7,8 @@ import { anomaliesGleif, collecterLei, interrogerGleif } from './gleif';
 import { messageTechnique } from '../../utils/messageTechnique';
 import { codeColonne, libelleColonne } from './libellesRegistre';
 import { filtrerParRecherche } from './donnees';
-import { chargerToutesAnomalies, compterGroupes, regrouperAnomalies } from './regroupementAnomalies';
+import { chargerToutesAnomalies, compterGroupes, regrouperAnomalies, tableauDe } from './regroupementAnomalies';
+import { SECTIONS } from './registreConfig';
 import ChampRecherche from './ChampRecherche';
 
 const GRAVITES = {
@@ -67,6 +68,7 @@ export default function RapportAnomalies({ annee, onNaviguer }) {
   const [chargement, setChargement] = useState(true);
   const [erreur, setErreur] = useState('');
   const [filtre, setFiltre] = useState('');
+  const [tableau, setTableau] = useState(''); // filtre par tableau du registre
   const [gleif, setGleif] = useState({ etat: 'jamais' }); // jamais | encours | fait | erreur
   const [noms, setNoms] = useState(new Map());
   // Deux listes séparées : anomalies de ce qui est dans le registre, lignes d'import en attente
@@ -155,10 +157,40 @@ export default function RapportAnomalies({ annee, onNaviguer }) {
   // Recherche : gravité, champ concerné, ligne concernée (noms et codes) et texte de l'anomalie
   const textesAnomalie = (a) => [GRAVITES[a.gravite]?.label, libelleColonne(a.modele, a.colonne), codeColonne(a.modele, a.colonne),
     referenceLisible(a.reference, noms), a.reference, a.message, a.source];
-  const affichees = filtrerParRecherche(parGravite, recherche, (g) => [g.type, ...g.anomalies.flatMap(textesAnomalie)]);
-  const attenteAffichees = filtrerParRecherche(enAttente, recherche, textesAnomalie);
+  // Filtre par tableau : les compteurs de chaque tableau tiennent compte de la gravité choisie
+  const parTableau = (liste) => (tableau ? liste.filter((x) => tableauDe(x) === tableau) : liste);
+  const affichees = filtrerParRecherche(parTableau(parGravite), recherche, (g) => [g.type, ...g.anomalies.flatMap(textesAnomalie)]);
+  const attenteAffichees = filtrerParRecherche(parTableau(enAttente), recherche, textesAnomalie);
+  const filtreTableaux = (liste) => {
+    const comptes = liste.reduce((m, x) => m.set(tableauDe(x), (m.get(tableauDe(x)) ?? 0) + 1), new Map());
+    const presents = SECTIONS.filter((t) => comptes.has(t.key));
+    if (presents.length < 2 && !tableau) return null;
+    const pastille = (actif) => `px-3 py-1 rounded-full text-xs transition-colors ${actif
+      ? 'bg-indigo-600 text-white' : 'bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700'}`;
+    return (
+      <div className="flex flex-wrap items-center gap-2 mb-3" aria-label="Filtrer par tableau">
+        <span className="text-xs opacity-60 mr-1">Tableau :</span>
+        <button type="button" onClick={() => setTableau('')} className={pastille(!tableau)} aria-pressed={!tableau}>
+          Tous <span className="opacity-70">{nombre(liste.length)}</span>
+        </button>
+        {presents.map((t) => (
+          <button key={t.key} type="button" onClick={() => setTableau(tableau === t.key ? '' : t.key)}
+            className={pastille(tableau === t.key)} aria-pressed={tableau === t.key} title={t.code}>
+            {t.title} <span className="opacity-70">{nombre(comptes.get(t.key))}</span>
+          </button>
+        ))}
+        {tableau && !comptes.has(tableau) && (
+          <button type="button" onClick={() => setTableau('')} className={pastille(true)} aria-pressed>
+            {SECTIONS.find((t) => t.key === tableau)?.title} <span className="opacity-70">0</span>
+          </button>
+        )}
+      </div>
+    );
+  };
   const aucunResultat = (
-    <p className="p-4 rounded-lg bg-gray-50 dark:bg-gray-800 text-sm">Aucune anomalie ne correspond à « {recherche.trim()} ».</p>
+    <p className="p-4 rounded-lg bg-gray-50 dark:bg-gray-800 text-sm">
+      {recherche.trim() ? `Aucune anomalie ne correspond à « ${recherche.trim()} ».` : 'Aucune anomalie pour ces filtres.'}
+    </p>
   );
 
   const tableauAnomalies = (liste) => (
@@ -393,7 +425,8 @@ export default function RapportAnomalies({ annee, onNaviguer }) {
             </p>
           ) : (
             <>
-              <ChampRecherche valeur={recherche} onChange={setRecherche} resultats={affichees.length} total={parGravite.length}
+              {filtreTableaux(parGravite)}
+              <ChampRecherche valeur={recherche} onChange={setRecherche} resultats={affichees.length} total={parTableau(parGravite).length}
                 placeholder="Rechercher un contrat, un prestataire, un champ, un mot du message…" />
               {affichees.length === 0 ? aucunResultat : tableauGroupes(affichees)}
             </>
@@ -415,7 +448,8 @@ export default function RapportAnomalies({ annee, onNaviguer }) {
             </p>
           ) : (
             <>
-              <ChampRecherche valeur={recherche} onChange={setRecherche} resultats={attenteAffichees.length} total={enAttente.length}
+              {filtreTableaux(enAttente)}
+              <ChampRecherche valeur={recherche} onChange={setRecherche} resultats={attenteAffichees.length} total={parTableau(enAttente).length}
                 placeholder="Rechercher un contrat, un prestataire, un onglet, un mot du motif…" />
               {attenteAffichees.length === 0 ? aucunResultat : tableauAnomalies(attenteAffichees)}
             </>
