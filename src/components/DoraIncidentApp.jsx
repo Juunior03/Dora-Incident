@@ -88,31 +88,40 @@ const RECLASSEMENT = 'major_incident_reclassified_as_non-major';
         cleanedReport.affectedEntity = orderAffectedEntityKeys(cleanedReport.affectedEntity);
       }
 
-      if (cleanedReport.submittingEntity) {
-        const { isParametersSet, ...submittingEntity } = cleanedReport.submittingEntity;
-        // Champ 1.3 : le schéma DORA IR v1.3 distingue 1.3a (clé LEI, entité financière déclarant pour
-        // elle-même) et 1.3b (clé code, prestataire tiers déclarant pour une entité). Le LEI saisi est
-        // donc transmis dans la clé LEI, comme dans l'exemple officiel de la Banque de France.
-        const code = typeof submittingEntity.code === 'string' ? submittingEntity.code.trim() : '';
-        if (/^[A-Z0-9]{18}\d{2}$/.test(code) && !submittingEntity.LEI) {
-          submittingEntity.LEI = code;
-          delete submittingEntity.code;
-        }
-        cleanedReport.submittingEntity = submittingEntity;
-
-        // Une seule entité affectée, sans nom ni LEI : c'est l'entité déclarante elle-même (champs 1.5 / 1.6).
-        // On reprend son nom et son LEI, comme dans l'exemple officiel où l'entité affectée est toujours identifiée.
-        const affectees = cleanedReport.affectedEntity;
-        const lei = submittingEntity.LEI;
-        if (Array.isArray(affectees) && affectees.length === 1 && !affectees[0]?.name?.trim() && !affectees[0]?.LEI?.trim()
-            && submittingEntity.name && lei) {
-          affectees[0] = { ...affectees[0], name: submittingEntity.name, LEI: lei };
-        }
-      }
+      if (cleanedReport.submittingEntity) preparerEntiteDeclarante(cleanedReport);
 
       // Le schéma DORA IR v1.3 refuse les champs vides (chaîne vide hors liste, liste vide) :
       // les champs non renseignés sont omis, comme dans les maquettes de la Banque de France
       const elague = retirerChampsVides(cleanedReport);
+      retirerEntitesNonRenseignees(elague);
+      return ordonnerSelonSchema(elague, 'racine');
+    }
+
+    // Entité déclarante : LEI transmis dans sa clé (1.3) et reprise comme entité affectée si aucune n'est décrite
+    function preparerEntiteDeclarante(cleanedReport) {
+      const { isParametersSet, ...submittingEntity } = cleanedReport.submittingEntity;
+      // Champ 1.3 : le schéma DORA IR v1.3 distingue 1.3a (clé LEI, entité financière déclarant pour
+      // elle-même) et 1.3b (clé code, prestataire tiers déclarant pour une entité). Le LEI saisi est
+      // donc transmis dans la clé LEI, comme dans l'exemple officiel de la Banque de France.
+      const code = typeof submittingEntity.code === 'string' ? submittingEntity.code.trim() : '';
+      if (/^[A-Z0-9]{18}\d{2}$/.test(code) && !submittingEntity.LEI) {
+        submittingEntity.LEI = code;
+        delete submittingEntity.code;
+      }
+      cleanedReport.submittingEntity = submittingEntity;
+
+      // Une seule entité affectée, sans nom ni LEI : c'est l'entité déclarante elle-même (champs 1.5 / 1.6).
+      // On reprend son nom et son LEI, comme dans l'exemple officiel où l'entité affectée est toujours identifiée.
+      const affectees = cleanedReport.affectedEntity;
+      const lei = submittingEntity.LEI;
+      if (Array.isArray(affectees) && affectees.length === 1 && !affectees[0]?.name?.trim() && !affectees[0]?.LEI?.trim()
+          && submittingEntity.name && lei) {
+        affectees[0] = { ...affectees[0], name: submittingEntity.name, LEI: lei };
+      }
+    }
+
+    // Entreprise mère sans nom ni identifiant, second contact vide et type d'entité hors entités affectées : omis
+    function retirerEntitesNonRenseignees(elague) {
       const mere = elague.ultimateParentUndertaking;
       if (mere && !mere.name && !mere.LEI && !mere.code) {
         delete elague.ultimateParentUndertaking; // type prérempli seulement : aucune entreprise mère renseignée
@@ -121,7 +130,6 @@ const RECLASSEMENT = 'major_incident_reclassified_as_non-major';
       // Comme dans la maquette « Sample », le type d'entité (1.4) ne figure que sur les entités affectées
       if (elague.submittingEntity) delete elague.submittingEntity.affectedEntityType;
       if (elague.ultimateParentUndertaking) delete elague.ultimateParentUndertaking.affectedEntityType;
-      return ordonnerSelonSchema(elague, 'racine');
     }
 
     // Ordre des clés de la maquette « Sample » de la Banque de France (DORA_IR_final_report_sample_(v1.3).json),
@@ -790,7 +798,13 @@ const RECLASSEMENT = 'major_incident_reclassified_as_non-major';
       ];
 
       validateFields(report, commonFields, errors);
+      validateCodesEtCriteres(report, errors);
+      validateEntitesAffectees(report, errors);
+      validateSeuilsEtEmails(report, errors);
+    }
 
+    // 1.3, 2.5, 1.13 / 1.14 et 2.1 : codes, critères de classification, entreprise mère
+    function validateCodesEtCriteres(report, errors) {
       // 1.3 : l'entité financière qui déclare elle-même s'identifie par son LEI
       const codeDeclarant = report.submittingEntity?.code;
       if (isFilled(codeDeclarant) && !LEI_VALIDE.test(codeDeclarant.trim())) {
@@ -818,7 +832,10 @@ const RECLASSEMENT = 'major_incident_reclassified_as_non-major';
       if (isFilled(codeIncident) && !/^[A-Za-z0-9-]+$/.test(codeIncident.trim())) {
         errors.push("Incident reference code may only contain letters, digits and hyphens (-)");
       }
+    }
 
+    // 1.4 à 1.6 et 1.14 : entités affectées et LEI de l'entreprise mère
+    function validateEntitesAffectees(report, errors) {
       // Entités affectées : au moins une, chacune avec son type et son LEI (exigé par le schéma DORA IR v1.3)
       const entitesAffectees = (report.affectedEntity || []).filter(e => isFilled(e?.name) || isFilled(e?.LEI) || e?.affectedEntityType?.length);
       if (entitesAffectees.length === 0) {
@@ -831,11 +848,14 @@ const RECLASSEMENT = 'major_incident_reclassified_as_non-major';
         if (isFilled(e.LEI) && !isFilled(e.name)) errors.push(`Affected entity ${i + 1}: name is required`);
         if (isFilled(e.LEI) && !LEI_VALIDE.test(e.LEI.trim())) errors.push(`Affected entity ${i + 1}: LEI must be the 20-character code only`);
       });
-      const leiMere = mere?.LEI;
+      const leiMere = report.ultimateParentUndertaking?.LEI;
       if (isFilled(leiMere) && !LEI_VALIDE.test(leiMere.trim())) {
         errors.push("Ultimate parent undertaking LEI must be the 20-character code only");
       }
+    }
 
+    // 2.6 et adresses électroniques des contacts
+    function validateSeuilsEtEmails(report, errors) {
       // Validation spécifique pour "countryCodeMaterialityThresholds" si "geographical_spread" est sélectionné
       if (report.incident?.classificationTypes?.[0]?.classificationCriterion?.includes("geographical_spread")) {
         if (!report.incident?.classificationTypes?.[0]?.countryCodeMaterialityThresholds?.length) {
@@ -1544,6 +1564,57 @@ function marqueSection(courante, verrouillee, lectureSeule) {
   return verrouillee && !lectureSeule ? ' 🔒' : '';
 }
 
+// Rapport dont découle un reclassement : l'intermédiaire s'il est indiqué, sinon la notification initiale
+const baseDuReclassement = (draft) => (draft.reclassificationBase === 'intermediate_report' ? 'intermediate_report' : 'initial_notification');
+
+// Sections affichées : celles des rapports jusqu'au type en cours ; pour un reclassement, celles du
+// rapport dont il découle, puis la section du reclassement
+function sectionsDuRapport(draft, rangActuel) {
+  if (draft.incidentSubmission !== RECLASSEMENT) return SECTIONS_RAPPORT.slice(0, rangActuel + 1);
+  return [...SECTIONS_RAPPORT.slice(0, rangRapport(baseDuReclassement(draft)) + 1), SECTIONS_RAPPORT[rangRapport(RECLASSEMENT)]];
+}
+
+// Étape Review : enregistrement possible pour le saisisseur sur un rapport non validé
+const peutEnregistrerRapport = (role, status) => role !== 'validateur' && role !== 'auditeur' && status !== 'validated';
+
+const CHAMP_ENTITE_FIGE = {
+  classe: 'bg-gray-100 text-gray-500 dark:bg-gray-700/60 dark:text-gray-400',
+  style: { cursor: 'not-allowed' },
+  title: 'Ce champ a été défini dans les paramètres et ne peut plus être modifié',
+};
+const CHAMP_ENTITE_LIBRE = { classe: 'bg-white dark:bg-gray-800', style: {}, title: '' };
+
+// Téléphone saisi qui ne compte pas 9 chiffres : bordure rouge
+const classeTelephone = (phone) => (phone && phone.length !== 9 ? 'border-red-500 dark:border-red-400' : '');
+
+// 3.34 : libellé et aide selon qu'une action temporaire a été prise ou non
+function textesActionsTemporaires(actionPrise) {
+  if (actionPrise) {
+    return {
+      libelle: 'Description of Temporary Actions/Measures for Recovery',
+      aide: 'Describe the immediate actions taken such as isolation of the incident at the network level, workarounds, USB ports blocked, Disaster Recovery site activation, etc. Include the date and time of implementation and the expected date of return to the primary site.',
+    };
+  }
+  return {
+    libelle: 'Reason why no Temporary Actions/Measures were taken',
+    aide: 'Explain why no temporary action or measure has been taken or planned (expected by the ACPR even when no action was taken).',
+  };
+}
+
+// Rapport attendu après un rapport validé : intermédiaire après l'initial, final après l'intermédiaire
+function rapportSuivant(type) {
+  if (type === 'initial_notification') return 'intermediate_report';
+  if (type === 'intermediate_report') return 'final_report';
+  return null;
+}
+
+// Confirmation demandée au validateur quand le rapport modifie des données déjà transmises
+function messageModifications(modifs, prec) {
+  const liste = modifs.slice(0, 10).map(m => `- ${m.numero} ${m.libelle} : « ${m.avant || 'vide'} » -> « ${m.apres || 'vide'} »`).join('\n');
+  const suite = modifs.length > 10 ? `\n… et ${modifs.length - 10} autre(s) (détail à l'étape Review du rapport)` : '';
+  return `Ce rapport modifie ${modifs.length} donnée(s) déjà transmise(s) dans le ${LIBELLES_RAPPORTS[prec.incidentSubmission]} :\n${liste}${suite}\n\nValider ce rapport ?`;
+}
+
 export default function DoraIncidentApp() {
   const { user, role, roleRegistre, signOut, loading: chargementSession } = useAuth();
   const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
@@ -1616,12 +1687,8 @@ export default function DoraIncidentApp() {
   const rangActuel = Math.max(0, rangRapport(draft.incidentSubmission));
   const lectureSeuleRapport = isFieldDisabled(role, draft.status);
   const estReclassement = draft.incidentSubmission === RECLASSEMENT;
-  const baseReclassement = draft.reclassificationBase === 'intermediate_report' ? 'intermediate_report' : 'initial_notification';
-  // Sections affichées : celles des rapports jusqu'au type en cours ; pour un reclassement, celles du
-  // rapport dont il découle, puis la section du reclassement
-  const sectionsAffichees = estReclassement
-    ? [...SECTIONS_RAPPORT.slice(0, rangRapport(baseReclassement) + 1), SECTIONS_RAPPORT[rangRapport(RECLASSEMENT)]]
-    : SECTIONS_RAPPORT.slice(0, rangActuel + 1);
+  const baseReclassement = baseDuReclassement(draft);
+  const sectionsAffichees = sectionsDuRapport(draft, rangActuel);
   const manquantsSection = (type) => sectionsAffichees.some(x => x.type === type) && (rangRapport(type) < rangActuel || (lectureSeuleRapport && draft.status !== 'validated' && rangRapport(type) === rangActuel)
     ? erreursSection(draft, type) : []);
   const sectionVerrouillee = (type) => lectureSeuleRapport
@@ -1692,7 +1759,9 @@ export default function DoraIncidentApp() {
   useEffect(() => { if (step === 3) setCible(null); }, [step]);
 
   // Étape Review : enregistrement possible pour le saisisseur sur un rapport non validé
-  const peutEnregistrer = role !== 'validateur' && role !== 'auditeur' && draft.status !== 'validated';
+  const peutEnregistrer = peutEnregistrerRapport(role, draft.status);
+  // Nom et LEI de l'entité déclarante figés une fois définis dans les paramètres
+  const champEntite = draft.submittingEntity.isParametersSet ? CHAMP_ENTITE_FIGE : CHAMP_ENTITE_LIBRE;
   // Retour au tableau de bord sans garder le rapport en cours (formulaire remis à neuf)
   const quitterVersTableau = () => {
     clearDraft();
@@ -2072,12 +2141,8 @@ export default function DoraIncidentApp() {
         }
         const prec = aValider && rapportPrecedent(aValider, reports);
         const modifs = prec ? modificationsRapport(aValider, prec) : [];
-        if (modifs.length > 0) {
-          const liste = modifs.slice(0, 10).map(m => `- ${m.numero} ${m.libelle} : « ${m.avant || 'vide'} » -> « ${m.apres || 'vide'} »`).join('\n');
-          const suite = modifs.length > 10 ? `\n… et ${modifs.length - 10} autre(s) (détail à l'étape Review du rapport)` : '';
-          if (!globalThis.confirm(`Ce rapport modifie ${modifs.length} donnée(s) déjà transmise(s) dans le ${LIBELLES_RAPPORTS[prec.incidentSubmission]} :\n${liste}${suite}\n\nValider ce rapport ?`)) {
-            return { ok: false, error: 'Validation annulée' };
-          }
+        if (modifs.length > 0 && !globalThis.confirm(messageModifications(modifs, prec))) {
+          return { ok: false, error: 'Validation annulée' };
         }
       try {
         const { data, error } = await supabase
@@ -2091,15 +2156,8 @@ export default function DoraIncidentApp() {
           return { ok: false, error: messageTechnique(error) };
         }
 
-        // Déterminer le type de rapport suivant
-        let nextSubmissionType;
-        if (data.report_data.incidentSubmission === 'initial_notification') {
-          nextSubmissionType = 'intermediate_report';
-        } else if (data.report_data.incidentSubmission === 'intermediate_report') {
-          nextSubmissionType = 'final_report';
-        } else {
-          nextSubmissionType = null; // Aucun rapport après le final
-        }
+        // Type de rapport suivant (aucun après le rapport final)
+        const nextSubmissionType = rapportSuivant(data.report_data.incidentSubmission);
 
         // Mettre à jour le statut du rapport et ajouter le type de rapport suivant
         const { error: updateError } = await supabase
@@ -2637,11 +2695,11 @@ export default function DoraIncidentApp() {
                                     updateDraft('submittingEntity.name', e.target.value);
                                   }
                                 }}
-                                className={`p-2 rounded-lg border dark:border-gray-600 ${draft.submittingEntity.isParametersSet ? 'bg-gray-100 text-gray-500 dark:bg-gray-700/60 dark:text-gray-400' : 'bg-white dark:bg-gray-800'}`}
+                                className={`p-2 rounded-lg border dark:border-gray-600 ${champEntite.classe}`}
                                 readOnly={draft.submittingEntity.isParametersSet}
                                 disabled={isFieldDisabled(role, draft.status)}
-                                style={draft.submittingEntity.isParametersSet ? { cursor: 'not-allowed' } : {}}
-                                title={draft.submittingEntity.isParametersSet ? "Ce champ a été défini dans les paramètres et ne peut plus être modifié" : ""}
+                                style={champEntite.style}
+                                title={champEntite.title}
                             />
                             <input data-champ="submittingEntity.code"
                                 placeholder="LEI (20 characters)"
@@ -2651,11 +2709,11 @@ export default function DoraIncidentApp() {
                                     updateDraft('submittingEntity.code', e.target.value);
                                   }
                                 }}
-                                className={`p-2 rounded-lg border dark:border-gray-600 ${draft.submittingEntity.isParametersSet ? 'bg-gray-100 text-gray-500 dark:bg-gray-700/60 dark:text-gray-400' : 'bg-white dark:bg-gray-800'}`}
+                                className={`p-2 rounded-lg border dark:border-gray-600 ${champEntite.classe}`}
                                 readOnly={draft.submittingEntity.isParametersSet}
                                 disabled={isFieldDisabled(role, draft.status)}
-                                style={draft.submittingEntity.isParametersSet ? { cursor: 'not-allowed' } : {}}
-                                title={draft.submittingEntity.isParametersSet ? "Ce champ a été défini dans les paramètres et ne peut plus être modifié" : ""}
+                                style={champEntite.style}
+                                title={champEntite.title}
                             />
                           </div>
 
@@ -2859,10 +2917,7 @@ export default function DoraIncidentApp() {
                                 pattern="[0-9]{9}"
                                 title="9 chiffres requis"
                                 placeholder="123456789"
-                                className={`flex-1 p-2 rounded-lg border dark:border-gray-600 bg-white dark:bg-gray-800 ${
-                                  draft.primaryContact.phone && draft.primaryContact.phone.length !== 9 ?
-                                  'border-red-500 dark:border-red-400' : ''
-                                }`}
+                                className={`flex-1 p-2 rounded-lg border dark:border-gray-600 bg-white dark:bg-gray-800 ${classeTelephone(draft.primaryContact.phone)}`}
                                 disabled={isFieldDisabled(role, draft.status)}
                                 required
                               />
@@ -2899,10 +2954,7 @@ export default function DoraIncidentApp() {
                                 pattern="[0-9]{9}"
                                 title="9 chiffres requis"
                                 placeholder="123456789"
-                                className={`flex-1 p-2 rounded-lg border dark:border-gray-600 bg-white dark:bg-gray-800 ${
-                                  draft.secondaryContact.phone && draft.secondaryContact.phone.length !== 0 && draft.secondaryContact.phone.length !== 9 ?
-                                  'border-red-500 dark:border-red-400' : ''
-                                }`}
+                                className={`flex-1 p-2 rounded-lg border dark:border-gray-600 bg-white dark:bg-gray-800 ${classeTelephone(draft.secondaryContact.phone)}`}
                                 disabled={isFieldDisabled(role, draft.status)}
                               />
                             </div>
@@ -3764,9 +3816,7 @@ export default function DoraIncidentApp() {
                     {/* 3.34 : toujours affiché ; sans action temporaire, l'ACPR attend la raison (guide de remplissage) */}
                       <div className="mt-4">
                           <p className="block text-sm font-medium mb-2">
-                            {draft.impactAssessment.serviceImpact.isTemporaryActionsMeasuresForRecovery
-                              ? 'Description of Temporary Actions/Measures for Recovery'
-                              : 'Reason why no Temporary Actions/Measures were taken'}
+                            {textesActionsTemporaires(draft.impactAssessment.serviceImpact.isTemporaryActionsMeasuresForRecovery).libelle}
                           </p>
                           <textarea data-champ="impactAssessment.serviceImpact.descriptionOfTemporaryActionsMeasuresForRecovery"
                             id="descriptionOfTemporaryActionsMeasuresForRecovery"
@@ -3774,9 +3824,7 @@ export default function DoraIncidentApp() {
                             onChange={e => updateDraft('impactAssessment.serviceImpact.descriptionOfTemporaryActionsMeasuresForRecovery', e.target.value)}
                             rows={2}
                             className="mt-1 p-2 rounded-lg border dark:border-gray-600 bg-white dark:bg-gray-800 w-full"
-                            placeholder={draft.impactAssessment.serviceImpact.isTemporaryActionsMeasuresForRecovery
-                              ? "Describe the immediate actions taken such as isolation of the incident at the network level, workarounds, USB ports blocked, Disaster Recovery site activation, etc. Include the date and time of implementation and the expected date of return to the primary site."
-                              : "Explain why no temporary action or measure has been taken or planned (expected by the ACPR even when no action was taken)."}
+                            placeholder={textesActionsTemporaires(draft.impactAssessment.serviceImpact.isTemporaryActionsMeasuresForRecovery).aide}
                             disabled={isFieldDisabled(role, draft.status)}
                           />
                       </div>

@@ -52,6 +52,38 @@ export async function interrogerGleif(leis, fetchImpl = fetch) {
   return trouves;
 }
 
+const LEI_INCONNU = "Ce LEI n'existe pas dans la base mondiale des LEI (GLEIF). Vérifiez-le, une faute de frappe est probable, sur search.gleif.org";
+
+// Anomalies sur l'enregistrement d'un LEI trouvé au GLEIF : entité inactive, LEI expiré ou plus valide
+function anomaliesEnregistrement(ref, g, ajouter) {
+  const nom = g.entity?.legalName?.name ? ` (« ${g.entity.legalName.name} »)` : '';
+  if (g.entity?.status && g.entity.status !== 'ACTIVE') {
+    ajouter(ref, 'bloquant', `L'entité${nom} est déclarée inactive au GLEIF. Vérifiez qu'elle existe toujours, ou indiquez l'identifiant de l'entité qui l'a remplacée`);
+  }
+  const statut = g.registration?.status;
+  if (statut === 'LAPSED') {
+    ajouter(ref, 'avertissement', `Le LEI de l'entité${nom} n'a pas été renouvelé (statut « expiré » au GLEIF). Il reste utilisable, mais demandez son renouvellement`);
+  } else if (statut && !STATUTS_OK.has(statut)) {
+    ajouter(ref, 'bloquant', `Le LEI de l'entité${nom} n'est plus valide (statut « ${statut} » au GLEIF). Vérifiez-le ou utilisez le LEI qui l'a remplacé`);
+  }
+}
+
+// Entités du périmètre (B_01.02, LEI en 0010) : pays différent de celui du GLEIF, signalé sur la colonne 0030
+function anomaliePays(ref, g) {
+  if (!ref.pays || ref.modele !== 'B_01.02' || ref.colonne !== '0010') return null;
+  const paysGleif = [...new Set([g.entity?.jurisdiction, g.entity?.legalAddress?.country].filter(Boolean))];
+  if (!paysGleif.length || paysGleif.includes(ref.pays)) return null;
+  return {
+    gravite: 'avertissement',
+    modele: ref.modele,
+    colonne: '0030',
+    section: ref.section,
+    reference: ref.lei,
+    message: `Le pays indiqué (${ref.pays}) diffère de celui enregistré au GLEIF (${paysGleif.join(' / ')}). Corrigez le pays si nécessaire (contrôle EBA VR_16)`,
+    source: 'GLEIF',
+  };
+}
+
 // Transforme le résultat du GLEIF en anomalies au format du rapport
 export function anomaliesGleif(refs, trouves) {
   const anomalies = [];
@@ -67,33 +99,12 @@ export function anomaliesGleif(refs, trouves) {
 
   for (const ref of refs) {
     const g = trouves[ref.lei];
-    if (!g) {
-      ajouter(ref, 'bloquant', "Ce LEI n'existe pas dans la base mondiale des LEI (GLEIF). Vérifiez-le, une faute de frappe est probable, sur search.gleif.org");
-      continue;
-    }
-    const nom = g.entity?.legalName?.name ? ` (« ${g.entity.legalName.name} »)` : '';
-    if (g.entity?.status && g.entity.status !== 'ACTIVE') {
-      ajouter(ref, 'bloquant', `L'entité${nom} est déclarée inactive au GLEIF. Vérifiez qu'elle existe toujours, ou indiquez l'identifiant de l'entité qui l'a remplacée`);
-    }
-    const statut = g.registration?.status;
-    if (statut === 'LAPSED') {
-      ajouter(ref, 'avertissement', `Le LEI de l'entité${nom} n'a pas été renouvelé (statut « expiré » au GLEIF). Il reste utilisable, mais demandez son renouvellement`);
-    } else if (statut && !STATUTS_OK.has(statut)) {
-      ajouter(ref, 'bloquant', `Le LEI de l'entité${nom} n'est plus valide (statut « ${statut} » au GLEIF). Vérifiez-le ou utilisez le LEI qui l'a remplacé`);
-    }
-    if (ref.pays && ref.modele === 'B_01.02' && ref.colonne === '0010') {
-      const paysGleif = [...new Set([g.entity?.jurisdiction, g.entity?.legalAddress?.country].filter(Boolean))];
-      if (paysGleif.length && !paysGleif.includes(ref.pays)) {
-        anomalies.push({
-          gravite: 'avertissement',
-          modele: ref.modele,
-          colonne: '0030',
-          section: ref.section,
-          reference: ref.lei,
-          message: `Le pays indiqué (${ref.pays}) diffère de celui enregistré au GLEIF (${paysGleif.join(' / ')}). Corrigez le pays si nécessaire (contrôle EBA VR_16)`,
-          source: 'GLEIF',
-        });
-      }
+    if (g) {
+      anomaliesEnregistrement(ref, g, ajouter);
+      const pays = anomaliePays(ref, g);
+      if (pays) anomalies.push(pays);
+    } else {
+      ajouter(ref, 'bloquant', LEI_INCONNU);
     }
   }
   return anomalies;

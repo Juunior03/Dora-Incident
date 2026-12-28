@@ -145,18 +145,7 @@ export function echeancier(reports, maintenant = new Date(), reportJourOuvre = '
 
   const etapes = avecReport.map(({ rapport, ...e }) => {
     const transmisLe = date(rapport?.validatedAt);
-    let etat;
-    if (rapport) {
-      if (!transmisLe) etat = 'transmis';
-      else if (!e.echeance) etat = 'transmis';
-      else etat = transmisLe <= e.echeance ? 'respecte' : 'tardif';
-    } else if (!e.echeance) {
-      etat = 'indetermine';
-    } else {
-      const reste = e.echeance - maintenant;
-      if (reste < 0) etat = 'depasse';
-      else etat = reste <= SEUIL_URGENCE_MS ? 'proche' : 'a_venir';
-    }
+    const etat = rapport ? etatTransmis(transmisLe, e.echeance) : etatEnAttente(e.echeance, maintenant);
     return { ...e, transmisLe, etat };
   });
 
@@ -167,6 +156,20 @@ export function echeancier(reports, maintenant = new Date(), reportJourOuvre = '
   // en attente n'est pas encore pertinente)
   const prochaine = cloture ? null : etapes.find((e) => !['respecte', 'tardif', 'transmis'].includes(e.etat)) ?? null;
   return { etapes, prochaine, cloture };
+}
+
+// État d'une étape transmise : dans les délais, en retard, ou transmise sans date comparable
+function etatTransmis(transmisLe, echeance) {
+  if (!transmisLe || !echeance) return 'transmis';
+  return transmisLe <= echeance ? 'respecte' : 'tardif';
+}
+
+// État d'une étape pas encore transmise, par rapport à son échéance
+function etatEnAttente(echeance, maintenant) {
+  if (!echeance) return 'indetermine';
+  const reste = echeance - maintenant;
+  if (reste < 0) return 'depasse';
+  return reste <= SEUIL_URGENCE_MS ? 'proche' : 'a_venir';
 }
 
 /** « dans 3 h 20 », « depuis 2 j 4 h » */

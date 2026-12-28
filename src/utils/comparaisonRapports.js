@@ -92,33 +92,30 @@ function comparerTextes(a, b) {
 }
 
 // Valeur comparable (chaîne) et valeur affichable
+const NORMALISATIONS = {
+  liste: (valeur) => (Array.isArray(valeur) ? [...valeur].sort(comparerTextes).join(', ') : ''),
+  date: (valeur) => {
+    if (!valeur) return '';
+    const d = new Date(valeur);
+    return Number.isNaN(d.getTime()) ? String(valeur) : String(d.getTime());
+  },
+  nombre: (valeur) => (valeur === '' || valeur === null || valeur === undefined ? '0' : String(Number(valeur))),
+  booleen: (valeur) => (valeur ? 'Oui' : 'Non'),
+  telephone: (valeur) => {
+    if (!valeur?.phone) return '';
+    const indicatif = valeur.phone.startsWith('+') ? '' : valeur.countryCode ?? '';
+    return `${indicatif}${valeur.phone}`;
+  },
+  entites: (valeur) => (valeur ?? [])
+    .filter((e) => e?.name || e?.LEI)
+    .map((e) => `${e.name || '—'} (${e.LEI || 'sans LEI'})`)
+    .join(' ; '),
+};
+
 function normaliser(valeur, type) {
-  switch (type) {
-    case 'liste':
-      return Array.isArray(valeur) ? [...valeur].sort(comparerTextes).join(', ') : '';
-    case 'date': {
-      if (!valeur) return '';
-      const d = new Date(valeur);
-      return Number.isNaN(d.getTime()) ? String(valeur) : String(d.getTime());
-    }
-    case 'nombre':
-      return valeur === '' || valeur === null || valeur === undefined ? '0' : String(Number(valeur));
-    case 'booleen':
-      return valeur ? 'Oui' : 'Non';
-    case 'telephone': {
-      if (!valeur?.phone) return '';
-      const indicatif = valeur.phone.startsWith('+') ? '' : valeur.countryCode ?? '';
-      return `${indicatif}${valeur.phone}`;
-    }
-    case 'entites':
-      return (valeur ?? [])
-        .filter((e) => e?.name || e?.LEI)
-        .map((e) => `${e.name || '—'} (${e.LEI || 'sans LEI'})`)
-        .join(' ; ');
-    default:
-      if (typeof valeur === 'string') return valeur.trim();
-      return valeur === undefined || valeur === null ? '' : String(valeur);
-  }
+  if (Object.hasOwn(NORMALISATIONS, type)) return NORMALISATIONS[type](valeur);
+  if (typeof valeur === 'string') return valeur.trim();
+  return valeur === undefined || valeur === null ? '' : String(valeur);
 }
 
 function afficher(valeur, type) {

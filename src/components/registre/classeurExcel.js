@@ -22,28 +22,30 @@ export const TITRES_MODELES = {
 // ---------------------------------------------------------------------------
 const vide = (v) => v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length);
 
+// Valeur affichée, selon le type du champ (valeur non vide)
+const LISIBLE_PAR_TYPE = {
+  fk: (field, valeur, index) => {
+    const liee = index.get(field.name)?.get(valeur);
+    return liee ? field.fk.label(liee) : String(valeur);
+  },
+  select: (field, valeur) => {
+    const options = field.groups ? field.groups.flatMap((g) => g.options) : field.options || [];
+    return options.find((o) => o.value === valeur)?.label ?? String(valeur);
+  },
+  bool: (field, valeur) => (valeur ? 'Oui' : 'Non'),
+  boolRequired: (field, valeur) => (valeur ? 'Oui' : 'Non'),
+  number: (field, valeur) => {
+    if (typeof valeur === 'number') return valeur;
+    return Number.isFinite(Number(valeur)) ? Number(valeur) : String(valeur);
+  },
+  date: (field, valeur) => (/^\d{4}-\d{2}-\d{2}$/.test(String(valeur)) ? { date: String(valeur) } : String(valeur)),
+};
+
 function valeurLisible(field, valeur, index) {
   if (vide(valeur)) return null;
-  switch (field.type) {
-    case 'fk': {
-      const liee = index.get(field.name)?.get(valeur);
-      return liee ? field.fk.label(liee) : String(valeur);
-    }
-    case 'select': {
-      const options = field.groups ? field.groups.flatMap((g) => g.options) : field.options || [];
-      return options.find((o) => o.value === valeur)?.label ?? String(valeur);
-    }
-    case 'bool':
-    case 'boolRequired':
-      return valeur ? 'Oui' : 'Non';
-    case 'number':
-      if (typeof valeur === 'number') return valeur;
-      return Number.isFinite(Number(valeur)) ? Number(valeur) : String(valeur);
-    case 'date':
-      return /^\d{4}-\d{2}-\d{2}$/.test(String(valeur)) ? { date: String(valeur) } : String(valeur);
-    default:
-      return Array.isArray(valeur) ? valeur.join(', ') : String(valeur);
-  }
+  const lisible = Object.hasOwn(LISIBLE_PAR_TYPE, field.type) ? LISIBLE_PAR_TYPE[field.type] : null;
+  if (lisible) return lisible(field, valeur, index);
+  return Array.isArray(valeur) ? valeur.join(', ') : String(valeur);
 }
 
 // Noms d'onglets Excel limités à 31 caractères : formes courtes des titres trop longs
