@@ -100,6 +100,14 @@ select * from (values
      coalesce((select string_agg(n || ' ' || case statut when 'actif' then 'actif(s)' when 'inactif' then 'inactif(s)' else 'archivé(s)' end, ', ')
                from (select statut, count(*) n from public.prestataires_annuaire group by statut) x), 'vide'), '-',
      true),
+  ('Notes personnelles visibles par leur seul auteur',
+     case when to_regclass('public.registre_notes') is null then 'ABSENT'
+          else coalesce((select string_agg(policyname, ', ') from pg_policies where tablename = 'registre_notes'), 'aucune règle') end,
+     'notes_de_leur_auteur',
+     to_regclass('public.registre_notes') is not null
+     and (select relrowsecurity from pg_class where oid = to_regclass('public.registre_notes'))
+     and (select count(*) from pg_policies where tablename = 'registre_notes') = 1
+     and exists (select 1 from pg_policies where tablename = 'registre_notes' and qual like '%auth.uid()%')),
   ('info : comptes hors domaine @actionlogement.fr',
      coalesce((select string_agg(email, ', ') from public.users where lower(email) !~ '@actionlogement\.fr$'), 'aucun'), 'aucun (sinon à supprimer)',
      true),

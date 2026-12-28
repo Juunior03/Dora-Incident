@@ -5,7 +5,8 @@ import { supabase } from '../../supabaseClient';
 import { SECTIONS } from './registreConfig';
 import { messageErreur } from './erreursBase';
 import { champParCode, codeColonne, codesColonnes, libelleColonne } from './libellesRegistre';
-import { chargerTout, filtrerParRecherche } from './donnees';
+import { chargerNotes, chargerTout, filtrerParRecherche, renommerNote } from './donnees';
+import NotePersonnelle from './NotePersonnelle';
 import ChampRecherche from './ChampRecherche';
 import { amenerAuFormulaire, montrerLigne } from './defilement';
 import Champ from './ChampFormulaire';
@@ -94,6 +95,7 @@ function EditeurSection({ annee, section, lectureSeule, onChangement, anomalie, 
   const [enregistrement, setEnregistrement] = useState(false);
   const [recherche, setRecherche] = useState('');
   const [ajoutAnnuaire, setAjoutAnnuaire] = useState(false);
+  const [notes, setNotes] = useState(new Map()); // notes personnelles du compte connecté, par clé de ligne
   const refFormulaire = useRef(null);
   const [ligneAMontrer, setLigneAMontrer] = useState(null);
   const cleLigne = (ligne) => section.pk.map((c) => ligne[c]).join('|');
@@ -111,7 +113,8 @@ function EditeurSection({ annee, section, lectureSeule, onChangement, anomalie, 
   const charger = useCallback(async () => {
     setChargement(true);
     setErreur('');
-    const [{ data, error }] = await Promise.all([chargerTout(section.table, annee), compterEnAttente()]);
+    const [{ data, error }, mesNotes] = await Promise.all([chargerTout(section.table, annee), chargerNotes(annee, section.key), compterEnAttente()]);
+    setNotes(mesNotes);
     if (error) {
       setErreur(messageErreur(error));
       setLignes([]);
@@ -246,6 +249,10 @@ function EditeurSection({ annee, section, lectureSeule, onChangement, anomalie, 
     // (clé saisie dans le formulaire, sinon celle de la ligne d'origine, ex. identifiant technique)
     const aMontrer = section.pk.every((c) => payload[c] != null) ? payload : edition.original;
     setLigneAMontrer(aMontrer ? cleLigne(aMontrer) : null);
+    // Clé de la ligne modifiée : la note personnelle la suit
+    if (edition.original && aMontrer && cleLigne(aMontrer) !== cleLigne(edition.original) && notes.has(cleLigne(edition.original))) {
+      await renommerNote(annee, section.key, cleLigne(edition.original), cleLigne(aMontrer));
+    }
     setEdition(null);
     // Ligne en attente corrigée : elle a rejoint le registre, on la retire de l'attente
     if (cible.rejet && !rejetTraite && (await retirerRejet())) setRejetTraite('enregistre');
@@ -319,7 +326,7 @@ function EditeurSection({ annee, section, lectureSeule, onChangement, anomalie, 
   const colonnes = section.fields.filter((f) => f.list);
   // Recherche sur les valeurs affichées (libellés des listes) et les valeurs brutes de chaque champ
   const lignesFiltrees = filtrerParRecherche(lignes, recherche,
-    (ligne) => section.fields.flatMap((f) => [libelle(f, ligne[f.name]), ligne[f.name]]));
+    (ligne) => [...section.fields.flatMap((f) => [libelle(f, ligne[f.name]), ligne[f.name]]), notes.get(cleLigne(ligne))]);
   const peutAjouter = !lectureSeule && !(section.single && lignes.length > 0);
 
   return (
@@ -466,6 +473,15 @@ function EditeurSection({ annee, section, lectureSeule, onChangement, anomalie, 
               />
             ))}
           </div>
+          {edition.original && (
+            <NotePersonnelle key={cleLigne(edition.original)} annee={annee} section={section.key} ligne={cleLigne(edition.original)}
+              texte={notes.get(cleLigne(edition.original))}
+              onChange={(texte) => setNotes((n) => {
+                const copie = new Map(n);
+                if (texte) copie.set(cleLigne(edition.original), texte); else copie.delete(cleLigne(edition.original));
+                return copie;
+              })} />
+          )}
           <div className="mt-4 flex justify-end gap-2">
             <button onClick={() => { setLigneAMontrer(edition.original ? cleLigne(edition.original) : null); setEdition(null); setErreur(''); }} className="px-4 py-2 rounded-lg bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 transition-colors">
               {lectureSeule ? 'Fermer' : 'Annuler'}
@@ -501,7 +517,15 @@ function EditeurSection({ annee, section, lectureSeule, onChangement, anomalie, 
             <tbody>
               {lignesFiltrees.map((ligne) => (
                 <tr key={cleLigne(ligne)} data-ligne={cleLigne(ligne)} className="border-b dark:border-gray-800 align-top">
-                  {colonnes.map((f) => <td key={f.name} className="py-2 pr-4">{libelle(f, ligne[f.name])}</td>)}
+                  {colonnes.map((f, i) => (
+                    <td key={f.name} className="py-2 pr-4">
+                      {libelle(f, ligne[f.name])}
+                      {i === 0 && notes.has(cleLigne(ligne)) && (
+                        <span title={`Votre note : ${notes.get(cleLigne(ligne)).slice(0, 140)}`} aria-label="Vous avez une note personnelle sur cette ligne"
+                          className="ml-1.5 inline-block w-1.5 h-1.5 rounded-full bg-amber-400 align-middle" />
+                      )}
+                    </td>
+                  ))}
                   <td className="py-2 whitespace-nowrap text-right">
                     <button onClick={() => ouvrir(ligne)} className="px-3 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 mr-2">
                       {lectureSeule ? 'Voir' : 'Modifier'}
