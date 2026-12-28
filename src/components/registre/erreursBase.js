@@ -24,7 +24,7 @@ export function messageErreur(error) {
     return "Le registre n'est pas encore installé dans la base : appliquez la migration 20260930000000_registre_information.sql.";
   }
   // Refus explicites de la base (année clôturée, action réservée au gestionnaire…) : affichés tels quels
-  if (error.code === 'P0001' || (error.code === '42501' && /^Seul /.test(error.message || ''))) return error.message;
+  if (error.code === 'P0001' || (error.code === '42501' && (error.message || '').startsWith('Seul '))) return error.message;
   const contrainte = /constraint "([^"]+)"/.exec(texte)?.[1];
   if (contrainte && MESSAGES_CONTRAINTES[contrainte]) {
     return MESSAGES_CONTRAINTES[contrainte];
@@ -36,7 +36,8 @@ export function messageErreur(error) {
     if (/update or delete/i.test(texte)) {
       const utilisatrice = /referenced from table "([^"]+)"/.exec(texte)?.[1] ?? [...texte.matchAll(/on table "([^"]+)"/g)].at(-1)?.[1];
       const tableau = utilisatrice && titreTable(utilisatrice);
-      return `Suppression impossible : cette ligne est utilisée dans ${tableau ? `« ${tableau} »` : 'un autre tableau du registre'}. Modifiez ou supprimez d'abord ces lignes.`;
+      const ou = tableau ? `« ${tableau} »` : 'un autre tableau du registre';
+      return `Suppression impossible : cette ligne est utilisée dans ${ou}. Modifiez ou supprimez d'abord ces lignes.`;
     }
     const cible = /not present in table "([^"]+)"/.exec(texte)?.[1];
     const tableau = cible && titreTable(cible);

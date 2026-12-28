@@ -62,6 +62,13 @@ function messageErreurRapport(error) {
   return messageTechnique(error);
 }
 
+// Couleur du bilan de la vérification GLEIF : neutre (rien à vérifier), vert (tout est valide), orange (problèmes)
+function couleurGleif(gleif) {
+  if (gleif.nombre === 0) return 'bg-gray-100 dark:bg-gray-800';
+  if (gleif.problemes === 0) return 'bg-green-50 dark:bg-green-900/30 text-green-800 dark:text-green-200';
+  return 'bg-orange-50 dark:bg-orange-900/30 text-orange-800 dark:text-orange-200';
+}
+
 export default function RapportAnomalies({ annee, onNaviguer }) {
   const [anomaliesBase, setAnomaliesBase] = useState([]);
   const [anomaliesLei, setAnomaliesLei] = useState([]);
@@ -73,11 +80,11 @@ export default function RapportAnomalies({ annee, onNaviguer }) {
   const [noms, setNoms] = useState(new Map());
   // Deux listes séparées : anomalies de ce qui est dans le registre, lignes d'import en attente
   // Onglet mémorisé pour la session : on le retrouve en revenant au rapport après « Compléter la ligne »
-  const [vue, setVueEtat] = useState(() => {
+  const [vue, setVue] = useState(() => {
     try { return sessionStorage.getItem('dora-anomalies-vue') === 'attente' ? 'attente' : 'registre'; } catch { return 'registre'; }
   });
-  const setVue = (v) => {
-    setVueEtat(v);
+  const changerVue = (v) => {
+    setVue(v);
     try { sessionStorage.setItem('dora-anomalies-vue', v); } catch { /* stockage indisponible */ }
   };
   const [enAttente, setEnAttente] = useState([]);
@@ -123,7 +130,7 @@ export default function RapportAnomalies({ annee, onNaviguer }) {
   }, [analyser]);
 
   const verifierGleif = async () => {
-    setVue('registre');
+    changerVue('registre');
     setGleif({ etat: 'encours' });
     try {
       const refs = await collecterLei(annee);
@@ -356,7 +363,7 @@ export default function RapportAnomalies({ annee, onNaviguer }) {
             ['registre', 'Anomalies du registre', total],
             ['attente', 'Lignes en attente d’import', totalEnAttente],
           ].map(([cle, libelle, n]) => (
-            <button key={cle} type="button" role="tab" aria-selected={vue === cle} onClick={() => setVue(cle)}
+            <button key={cle} type="button" role="tab" aria-selected={vue === cle} onClick={() => changerVue(cle)}
               className={`px-4 py-2 -mb-px border-b-2 text-sm transition-colors ${
                 vue === cle ? 'border-indigo-600 text-indigo-700 dark:text-indigo-300 font-medium' : 'border-transparent opacity-70 hover:opacity-100'
               }`}>
@@ -377,13 +384,7 @@ export default function RapportAnomalies({ annee, onNaviguer }) {
             <div className="mb-4 p-3 rounded-lg bg-yellow-50 dark:bg-yellow-900/30 text-yellow-800 dark:text-yellow-200 text-sm">{gleif.message}</div>
           )}
           {gleif.etat === 'fait' && (
-            <div className={`mb-4 p-3 rounded-lg text-sm ${
-              gleif.nombre === 0
-                ? 'bg-gray-100 dark:bg-gray-800'
-                : gleif.problemes === 0
-                  ? 'bg-green-50 dark:bg-green-900/30 text-green-800 dark:text-green-200'
-                  : 'bg-orange-50 dark:bg-orange-900/30 text-orange-800 dark:text-orange-200'
-            }`}>
+            <div className={`mb-4 p-3 rounded-lg text-sm ${couleurGleif(gleif)}`}>
               <p className="font-medium">
                 {gleif.nombre === 0 && 'Vérification GLEIF : aucun LEI à vérifier pour le moment.'}
                 {gleif.nombre > 0 && gleif.problemes === 0

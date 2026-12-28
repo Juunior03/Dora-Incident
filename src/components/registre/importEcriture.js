@@ -89,7 +89,7 @@ async function mettreEnAttente(rapport) {
       const precedent = rejets.get(cle);
       rejets.set(cle, {
         section, modele, reference: x.reference,
-        donnees: { ...(precedent?.donnees || {}), ...(x.donnees || {}) },
+        donnees: { ...precedent?.donnees, ...x.donnees },
         motif: precedent ? `${precedent.motif} ; ${x.message}` : x.message,
         onglet: x.onglet ?? null, ligne: x.ligne ?? null,
       });
@@ -127,14 +127,15 @@ async function mettreEnAttente(rapport) {
  * @returns { etapes: [{ libelle, lus, ecrits, erreurs: [{ reference, message }] }],
  *            attente: { nombre, erreur } }
  */
-export async function importerDonnees(donnees, onEtape = () => {}, annee) {
+export async function importerDonnees(donnees, onEtape, annee) {
+  const signalerEtape = onEtape ?? (() => {});
   if (!annee) throw new Error('Année du registre non précisée pour l\'import.');
   anneeImport = annee;
   const rapport = [];
   // Les lignes en erreur à la lecture du fichier gardent leurs valeurs pour la mise en attente
   const ligne = (source, payload, erreur = source._motif) => ({ ...source, payload, ...(erreur ? { _erreur: erreur } : {}) });
 
-  onEtape("Entité tenant le registre et entités");
+  signalerEtape("Entité tenant le registre et entités");
   await ecrireLot('ri_teneur_registre',
     donnees.teneur.map((r) => ligne(r, garder(r, ['lei', 'nom', 'pays', 'type_entite', 'autorite_competente']))),
     'unique_ligne', (r) => r.lei, rapport);
@@ -146,7 +147,7 @@ export async function importerDonnees(donnees, onEtape = () => {}, annee) {
     donnees.succursales.map((r) => ligne(r, garder(r, ['code', 'lei_siege', 'nom', 'pays']))),
     'code', (r) => r.code, rapport);
 
-  onEtape('Prestataires');
+  signalerEtape('Prestataires');
   const champsPrestataire = ['code', 'type_code', 'code_supp', 'type_code_supp', 'raison_sociale',
     'nom_latin', 'type_personne', 'pays_siege', 'monnaie', 'depenses_annuelles'];
   await ecrireLot('ri_prestataires',
@@ -173,7 +174,7 @@ export async function importerDonnees(donnees, onEtape = () => {}, annee) {
   }
   if (meres.lus) rapport.splice(rapport.indexOf(etapePrestataires) + 1, 0, meres);
 
-  onEtape('Fonctions et contrats');
+  signalerEtape('Fonctions et contrats');
   await ecrireLot('ri_fonctions',
     donnees.fonctions.map((r) => ligne(r, garder(r, ['identifiant', 'activite_autorisee', 'nom', 'lei_entite', 'criticite',
       'raisons_criticite', 'date_derniere_evaluation', 'rto_heures', 'rpo_heures', 'incidence_interruption']))),
@@ -189,15 +190,16 @@ export async function importerDonnees(donnees, onEtape = () => {}, annee) {
   etapeContrats.erreurs.push(...etapeSuivants.erreurs);
   etapeContrats.reussies.push(...etapeSuivants.reussies);
 
-  onEtape('Services contractés');
+  signalerEtape('Services contractés');
   idPrestataire = await chargerPrestataires();
   // Prestataire inconnu : la ligne est mise en attente, prestataire à choisir lors de la correction
   const avecPrestataires = (r, champs, payload) => {
     const manquants = [];
     const ids = {};
     for (const champ of champs) {
-      ids[`${champ}_id`] = idPrestataire(r[`${champ}_code`], r[`${champ}_type_code`]);
-      if (!ids[`${champ}_id`] && r[`${champ}_code`]) manquants.push(`Le prestataire « ${r[`${champ}_code`]} » n'existe pas dans « Prestataires TIC » : créez-le, puis choisissez-le dans la liste`);
+      const code = r[`${champ}_code`];
+      ids[`${champ}_id`] = idPrestataire(code, r[`${champ}_type_code`]);
+      if (!ids[`${champ}_id`] && code) manquants.push(`Le prestataire « ${code} » n'existe pas dans « Prestataires TIC » : créez-le, puis choisissez-le dans la liste`);
     }
     const erreur = [r._motif, ...manquants].filter(Boolean).join(' ; ');
     return ligne(r, { ...payload, ...ids }, erreur || null);
@@ -209,7 +211,7 @@ export async function importerDonnees(donnees, onEtape = () => {}, annee) {
   'reference_contrat,lei_entite,prestataire_id,fonction_id,type_service',
   (r) => `${r.reference_contrat} / ${r.prestataire_code} / ${r.fonction_id} / ${r.type_service}`, rapport);
 
-  onEtape('Liens entre contrats et signataires');
+  signalerEtape('Liens entre contrats et signataires');
   await ecrireLot('ri_accords_intragroupe',
     donnees.intragroupe.map((r) => ligne(r, garder(r, ['reference_contrat', 'reference_contrat_lie']))),
     'reference_contrat,reference_contrat_lie', (r) => `${r.reference_contrat} / ${r.reference_contrat_lie}`, rapport);
@@ -220,7 +222,7 @@ export async function importerDonnees(donnees, onEtape = () => {}, annee) {
     donnees.signatairesFourniture.map((r) => ligne(r, garder(r, ['reference_contrat', 'lei_entite']))),
     'reference_contrat,lei_entite', (r) => `${r.reference_contrat} / ${r.lei_entite}`, rapport);
 
-  onEtape('Sous-traitance et évaluations');
+  signalerEtape('Sous-traitance et évaluations');
   await ecrireLot('ri_sous_traitance', donnees.sousTraitance.map((r) => avecPrestataires(r, ['prestataire', 'destinataire'],
     garder(r, ['reference_contrat', 'type_service', 'rang']))),
   'reference_contrat,type_service,prestataire_id,destinataire_id',
@@ -231,12 +233,12 @@ export async function importerDonnees(donnees, onEtape = () => {}, annee) {
   'reference_contrat,prestataire_id,type_service',
   (r) => `${r.reference_contrat} / ${r.prestataire_code} / ${r.type_service}`, rapport);
 
-  onEtape('Définitions internes');
+  signalerEtape('Définitions internes');
   await ecrireLot('ri_definitions',
     donnees.definitions.map((r) => ligne(r, garder(r, ['colonne', 'option', 'definition']))),
     'colonne,option', (r) => `${r.colonne} option ${r.option}`, rapport);
 
-  onEtape('Lignes en attente de correction');
+  signalerEtape('Lignes en attente de correction');
   const attente = await mettreEnAttente(rapport);
 
   return { etapes: rapport.filter((e) => e.lus > 0), attente };

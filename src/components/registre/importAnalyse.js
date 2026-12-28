@@ -18,14 +18,16 @@ const normaliser = (v) => String(v ?? '')
   .normalize('NFD').replace(/[̀-ͯ]/g, '')
   .toLowerCase().replace(/[’'`"«»()[\],;:.\-_/]/g, ' ').replace(/\s+/g, ' ').trim();
 
-const vide = (v) => v === null || v === undefined || (typeof v === 'string' && /^(|…|\.\.\.)$/.test(v.trim()));
+// Cellule vide, ou « … » / « ... » des modèles d'illustration
+const VALEURS_VIDES = new Set(['', '…', '...']);
+const vide = (v) => v === null || v === undefined || (typeof v === 'string' && VALEURS_VIDES.has(v.trim()));
 
 // LEI (ISO 17442) : même contrôle que la fonction ri_lei_valide() de la base
 export function leiValide(lei) {
-  if (!/^[A-Z0-9]{18}[0-9]{2}$/.test(lei)) return false;
+  if (!/^[A-Z0-9]{18}\d{2}$/.test(lei)) return false;
   let reste = 0;
   for (const c of lei) {
-    const chiffres = /[A-Z]/.test(c) ? String(c.charCodeAt(0) - 55) : c;
+    const chiffres = /[A-Z]/.test(c) ? String(c.codePointAt(0) - 55) : c;
     for (const d of chiffres) reste = (reste * 10 + Number(d)) % 97;
   }
   return reste === 1;
@@ -224,7 +226,7 @@ function lireTypeCode(v, { supplementaire = false } = {}) {
 function lireIdentifiantFonction(v) {
   if (vide(v)) return { valeur: null };
   const s = String(v).trim().toUpperCase();
-  return /^F[1-9][0-9]*$/.test(s) ? { valeur: s } : { erreur: `« ${s} » n'est pas un identifiant de fonction valide (F1, F2…)` };
+  return /^F[1-9]\d*$/.test(s) ? { valeur: s } : { erreur: `« ${s} » n'est pas un identifiant de fonction valide (F1, F2…)` };
 }
 
 // ---------------------------------------------------------------------------
@@ -333,13 +335,17 @@ function estLigneDEntete(ligne) {
 
 // Première ligne de données : après la ligne des codes, on saute les lignes de libellés
 // (« LEI of the entity… ») et de types (« Alphanumerical »…) des modèles EBA
-const LIBELLE_DE_COLONNE = / of the |^(lei|name|type|country|currency|date|identification|contractual|function|rank|notice|storage|location|level|value|hierarchy|reason|substitutability|existence|possibility|impact|are there|licenced|criticality|recovery|link|nom|pays|monnaie|numero|code) /;
+const DEBUTS_DE_LIBELLE = ['lei', 'name', 'type', 'country', 'currency', 'date', 'identification', 'contractual', 'function', 'rank',
+  'notice', 'storage', 'location', 'level', 'value', 'hierarchy', 'reason', 'substitutability', 'existence', 'possibility', 'impact',
+  'are there', 'licenced', 'criticality', 'recovery', 'link', 'nom', 'pays', 'monnaie', 'numero', 'code'].map((mot) => `${mot} `);
+// texte : libellé normalisé suivi d'une espace
+const estLibelleDeColonne = (texte) => texte.includes(' of the ') || DEBUTS_DE_LIBELLE.some((debut) => texte.startsWith(debut));
 function debutDesDonnees(lignes, indexEntete) {
   let debut = indexEntete + 1;
   for (let k = indexEntete + 1; k <= Math.min(indexEntete + 3, lignes.length - 1); k += 1) {
     const valeurs = lignes[k].filter((c) => !vide(c));
     if (!valeurs.length) continue;
-    const libelles = valeurs.filter((c) => typeof c === 'string' && LIBELLE_DE_COLONNE.test(`${normaliser(c)} `)).length;
+    const libelles = valeurs.filter((c) => typeof c === 'string' && estLibelleDeColonne(`${normaliser(c)} `)).length;
     if (estLigneDEntete(lignes[k]) || libelles >= Math.ceil(valeurs.length / 2)) debut = k + 1;
     else break;
   }
@@ -382,7 +388,7 @@ function lireDefinitions(lignes, onglet, erreurs) {
     const option = cellules.map((c) => /^(\d)\.\s/.exec(c)).find(Boolean);
     if (!colonneCourante || !option) return;
     const position = cellules.findIndex((c) => /^(\d)\.\s/.test(c));
-    const texte = cellules.slice(position + 1).find((c) => c);
+    const texte = cellules.slice(position + 1).find(Boolean);
     if (!texte) return;
     if (!COLONNES_99.includes(colonneCourante)) {
       erreurs.push({ onglet, ligne: i + 1, message: `Définition ignorée : la colonne ${colonneCourante} n'a pas d'options à définir dans B_99.01` });

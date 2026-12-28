@@ -19,9 +19,23 @@ const CHAMPS_IMPORT = {
 const ALIAS_CODES = { 'B_06.01.0110': 'B_06.01.0100' };
 
 // « Pays (ISO, ex. FR) » -> « Pays », « Stockage de données ? » -> « Stockage de données »
-const nettoyer = (libelle) => libelle
-  .replace(/\s*\((?:ISO|ex\.|F1|\d+ caractères)[^)]*\)\s*$/, '')
-  .replace(/\s*\?\s*$/, '');
+// (sans expression régulière à retour arrière : même résultat, temps linéaire)
+const PRECISION_FINALE = /^(?:ISO|ex\.|F1|\d+ caractères)/;
+function retirerPrecisionFinale(libelle) {
+  const fin = libelle.trimEnd();
+  if (!fin.endsWith(')')) return libelle;
+  // Première parenthèse ouvrante dont le contenu, jusqu'à la fin, est une précision connue
+  for (let i = fin.indexOf('('); i >= 0; i = fin.indexOf('(', i + 1)) {
+    const contenu = fin.slice(i + 1, -1);
+    if (!contenu.includes(')') && PRECISION_FINALE.test(contenu)) return fin.slice(0, i).trimEnd();
+  }
+  return libelle;
+}
+function retirerPointInterrogation(libelle) {
+  const fin = libelle.trimEnd();
+  return fin.endsWith('?') ? fin.slice(0, -1).trimEnd() : libelle;
+}
+const nettoyer = (libelle) => retirerPointInterrogation(retirerPrecisionFinale(libelle));
 
 export const sectionParModele = (modele) => SECTIONS.find((s) => s.code === modele) ?? null;
 export const sectionParTable = (table) => SECTIONS.find((s) => s.table === table) ?? null;
@@ -34,7 +48,7 @@ export function libelleChamp(cible, nom) {
   // Code lu dans le fichier (ex. prestataire_code) : libellé du champ rattaché (prestataire_id)
   const rattache = nom.endsWith('_code') && section?.fields.find((f) => f.name === nom.replace(/_code$/, '_id'));
   if (rattache) return nettoyer(rattache.label);
-  return CHAMPS_IMPORT[nom] ?? nom.replace(/_/g, ' ');
+  return CHAMPS_IMPORT[nom] ?? nom.replaceAll('_', ' ');
 }
 
 /** Champ désigné par un code de colonne EBA (ex. B_02.02.0090) */

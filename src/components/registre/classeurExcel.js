@@ -37,7 +37,8 @@ function valeurLisible(field, valeur, index) {
     case 'boolRequired':
       return valeur ? 'Oui' : 'Non';
     case 'number':
-      return typeof valeur === 'number' ? valeur : Number.isFinite(Number(valeur)) ? Number(valeur) : String(valeur);
+      if (typeof valeur === 'number') return valeur;
+      return Number.isFinite(Number(valeur)) ? Number(valeur) : String(valeur);
     case 'date':
       return /^\d{4}-\d{2}-\d{2}$/.test(String(valeur)) ? { date: String(valeur) } : String(valeur);
     default:
@@ -81,11 +82,17 @@ export function modelesEba(tableaux) {
   return MODELES.map((m) => ({ cle: m, code: m, titre: TITRES_MODELES[m], lignes: tableaux[m]?.length ?? 0 }));
 }
 
+// Valeur d'une cellule EBA : vide, nombre, ou texte tel que dans la remise
+function valeurEba(v) {
+  if (vide(v)) return null;
+  return typeof v === 'number' ? v : String(v);
+}
+
 export function feuillesEba(tableaux, modeles) {
   return MODELES.filter((m) => modeles.includes(m)).map((m) => ({
     nom: m.toLowerCase(), // nom des onglets du modèle maître EBA (b_01.01 …), reconnu par l'import
     entetes: [COLONNES[m].map((c) => ({ texte: `c${c}`, style: 'entete' }))],
-    lignes: (tableaux[m] ?? []).map((l) => COLONNES[m].map((c) => (vide(l[c]) ? null : typeof l[c] === 'number' ? l[c] : String(l[c])))),
+    lignes: (tableaux[m] ?? []).map((l) => COLONNES[m].map((c) => valeurEba(l[c]))),
   }));
 }
 
@@ -101,11 +108,11 @@ const STYLES = { normal: 0, entete: 1, code: 2, date: 3 };
 const CARACTERES_INTERDITS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g;
 const xml = (s) => String(s)
   .replace(CARACTERES_INTERDITS, '')
-  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 
 function lettres(n) {
   let s = '';
-  for (let k = n + 1; k > 0; k = Math.floor((k - 1) / 26)) s = String.fromCharCode(65 + ((k - 1) % 26)) + s;
+  for (let k = n + 1; k > 0; k = Math.floor((k - 1) / 26)) s = String.fromCodePoint(65 + ((k - 1) % 26)) + s;
   return s;
 }
 
@@ -124,7 +131,8 @@ function cellule(valeur, ref) {
   }
   const texte = typeof valeur === 'string' ? valeur : valeur.texte;
   const style = typeof valeur === 'string' ? 0 : STYLES[valeur.style] ?? 0;
-  return `<c r="${ref}" t="inlineStr"${style ? ` s="${style}"` : ''}><is><t xml:space="preserve">${xml(String(texte).slice(0, 32767))}</t></is></c>`;
+  const attributStyle = style ? ` s="${style}"` : '';
+  return `<c r="${ref}" t="inlineStr"${attributStyle}><is><t xml:space="preserve">${xml(String(texte).slice(0, 32767))}</t></is></c>`;
 }
 
 const longueur = (v) => {
@@ -141,7 +149,14 @@ function feuilleXml({ entetes, lignes }) {
     const max = Math.max(...toutes.slice(0, 500).map((l) => longueur(l[j])));
     return Math.min(60, Math.max(10, Math.ceil(max * 1.1) + 2));
   });
-  const ligneXml = (l, i) => `<row r="${i + 1}">${l.map((v, j) => cellule(v, `${lettres(j)}${i + 1}`)).join('')}</row>`;
+  const ligneXml = (l, i) => {
+    const numero = i + 1;
+    return `<row r="${numero}">${l.map((v, j) => cellule(v, lettres(j) + numero)).join('')}</row>`;
+  };
+  const colXml = (w, j) => {
+    const n = j + 1;
+    return `<col min="${n}" max="${n}" width="${w}" customWidth="1"/>`;
+  };
   const fige = entetes.length;
   const filtre = `A${fige}:${lettres(nbCol - 1)}${Math.max(fige, toutes.length)}`;
   return [
@@ -149,8 +164,8 @@ function feuilleXml({ entetes, lignes }) {
     '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">',
     `<sheetViews><sheetView workbookViewId="0"><pane ySplit="${fige}" topLeftCell="A${fige + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>`,
     '<sheetFormatPr defaultRowHeight="15"/>',
-    `<cols>${largeurs.map((w, j) => `<col min="${j + 1}" max="${j + 1}" width="${w}" customWidth="1"/>`).join('')}</cols>`,
-    `<sheetData>${toutes.map(ligneXml).join('')}</sheetData>`,
+    `<cols>${largeurs.map((w, j) => colXml(w, j)).join('')}</cols>`,
+    `<sheetData>${toutes.map((l, i) => ligneXml(l, i)).join('')}</sheetData>`,
     `<autoFilter ref="${filtre}"/>`,
     '</worksheet>',
   ].join('');
@@ -162,7 +177,11 @@ function nomsOnglets(feuilles) {
   return feuilles.map((f) => {
     const base = f.nom.replace(/[[\]:*?/\\]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 31) || 'Feuille';
     let nom = base;
-    for (let k = 2; vus.has(nom.toLowerCase()); k += 1) nom = `${base.slice(0, 31 - String(k).length - 1)} ${k}`;
+    let k = 2;
+    while (vus.has(nom.toLowerCase())) {
+      nom = `${base.slice(0, 31 - String(k).length - 1)} ${k}`;
+      k += 1;
+    }
     vus.add(nom.toLowerCase());
     return nom;
   });
@@ -185,6 +204,8 @@ const STYLES_XML = [
   '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>',
   '</styleSheet>',
 ].join('');
+
+const ongletXml = (nom, n) => `<sheet name="${xml(nom)}" sheetId="${n}" r:id="rId${n}"/>`;
 
 /** Classeur .xlsx à partir de feuilles { nom, entetes: [[…]], lignes: [[…]] } -> Uint8Array */
 export function classeurXlsx(feuilles) {
@@ -209,7 +230,7 @@ export function classeurXlsx(feuilles) {
     'xl/workbook.xml': [
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
       '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">',
-      `<sheets>${noms.map((n, i) => `<sheet name="${xml(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets>`,
+      `<sheets>${noms.map((n, i) => ongletXml(n, i + 1)).join('')}</sheets>`,
       '</workbook>',
     ].join(''),
     'xl/_rels/workbook.xml.rels': [

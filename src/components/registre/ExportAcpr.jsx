@@ -35,7 +35,7 @@ export default function ExportAcpr({ annee, onOuvrirRapport }) {
   const [enCours, setEnCours] = useState(false);
 
   useEffect(() => {
-    (async () => {
+    const charger = async () => {
       const [t, a] = await Promise.all([
         supabase.from('ri_teneur_registre').select('*').eq('annee', annee).maybeSingle(),
         // Anomalies bloquantes regroupées par ligne du registre, plus les lignes d'import en attente
@@ -52,7 +52,11 @@ export default function ExportAcpr({ annee, onOuvrirRapport }) {
       const [registre, attente] = a;
       setBloquants(registre.error || attente.error ? null
         : compterGroupes(regrouperAnomalies(registre.data)).bloquant + attente.data.filter((x) => x.gravite === 'bloquant').length);
-    })();
+    };
+    charger().catch((e) => {
+      setErreur(messageErreur(e));
+      setTeneur(null);
+    });
   }, [annee]);
 
   const modifier = (cle) => (e) => setParametres((p) => ({ ...p, [cle]: e.target.value }));
@@ -119,7 +123,7 @@ export default function ExportAcpr({ annee, onOuvrirRapport }) {
                 </button>
                 <label className="flex items-center gap-2">
                   <input type="checkbox" checked={malgreAnomalies} onChange={(e) => setMalgreAnomalies(e.target.checked)} />
-                  Exporter quand même (fichier de test)
+                  <span>Exporter quand même (fichier de test)</span>
                 </label>
               </div>
             </div>

@@ -28,6 +28,22 @@ const IMPORT = 'import';
 
 // Retrouve la ligne visée par une anomalie du rapport, ou prépare la ligne manquante.
 // Les références suivent le format de ri_anomalies() : « contrat / code prestataire / … / type ».
+// Textes d'interface sortis des expressions imbriquées
+const attenteEcartee = (n) => (n > 1 ? `les ${n} lignes importées en attente seront aussi écartées` : 'la ligne importée en attente sera aussi écartée');
+const titreNotes = ({ total, aTraiter }) => {
+  const detail = aTraiter ? `, dont ${aTraiter} à traiter` : ', toutes traitées';
+  return `Vos notes personnelles : ${total}${detail}`;
+};
+const messageCloture = (annee, gestionnaire) => {
+  const reouverture = gestionnaire ? ' Rouvrez-le depuis la liste des registres pour le modifier.' : '';
+  return `Registre ${annee} clôturé : il reste consultable, contrôlable et exportable.${reouverture}`;
+};
+// Vue du niveau des onglets d'après l'adresse : annuaire, mes notes ou liste des registres
+function vueDeLAdresse({ annuaire, notes }) {
+  if (annuaire) return 'annuaire';
+  return notes ? 'notes' : 'registres';
+}
+
 function cibleAnomalie(sectionKey, anomalie, lignes, fkOptions, section) {
   const ref = anomalie?.reference;
   if (!anomalie) return {};
@@ -291,7 +307,7 @@ function EditeurSection({ annee, section, lectureSeule, onChangement, anomalie, 
     // Dernière ligne : le tableau est vidé, la base efface aussi ses lignes en attente
     const derniere = lignes.length === 1 && enAttente > 0;
     const texte = derniere
-      ? `Supprimer cette ligne du registre ? C'est la dernière du tableau : ${enAttente > 1 ? `les ${enAttente} lignes importées en attente seront aussi écartées` : 'la ligne importée en attente sera aussi écartée'}.`
+      ? `Supprimer cette ligne du registre ? C'est la dernière du tableau : ${attenteEcartee(enAttente)}.`
       : 'Supprimer cette ligne du registre ?';
     if (!globalThis.confirm(texte)) return;
     let requete = supabase.from(section.table).delete().eq('annee', annee);
@@ -342,7 +358,8 @@ function EditeurSection({ annee, section, lectureSeule, onChangement, anomalie, 
 
   // À l'ouverture du formulaire (ou d'une autre ligne) : la note si on vient de « Mes notes », le
   // premier champ à corriger s'il y en a, sinon le formulaire lui-même, est amené à l'écran
-  const jetonFormulaire = edition ? (edition.original ? cleLigne(edition.original) : 'nouvelle') : null;
+  let jetonFormulaire = null;
+  if (edition) jetonFormulaire = edition.original ? cleLigne(edition.original) : 'nouvelle';
   useEffect(() => {
     if (!jetonFormulaire) return;
     const note = versNote ? document.querySelector('[data-note-personnelle]') : null;
@@ -585,11 +602,11 @@ function EditeurSection({ annee, section, lectureSeule, onChangement, anomalie, 
         </div>
       )}
 
-      {chargement ? (
-        <p className="text-sm opacity-70">Chargement…</p>
-      ) : lignes.length === 0 ? (
+      {chargement && <p className="text-sm opacity-70">Chargement…</p>}
+      {!chargement && lignes.length === 0 && (
         <p className="p-4 rounded-lg bg-gray-50 dark:bg-gray-800 text-sm">Aucune ligne pour le moment.</p>
-      ) : (
+      )}
+      {!chargement && lignes.length > 0 && (
         <>
         {avecRoles && (
           <div className="flex flex-wrap items-center gap-2 mb-3" role="radiogroup" aria-label="Rôle dans le registre">
@@ -712,7 +729,7 @@ export default function RegistreInformation({ roleRegistre }) {
   const [annees, setAnnees] = useState(null); // null = chargement
   const [erreurAnnees, setErreurAnnees] = useState('');
   const [annee, setAnnee] = useState(adresse.annee ?? null); // null = liste des registres ou annuaire
-  const [vueListe, setVueListe] = useState(adresse.annuaire ? 'annuaire' : adresse.notes ? 'notes' : 'registres');
+  const [vueListe, setVueListe] = useState(vueDeLAdresse(adresse));
   const [ligneCible, setLigneCible] = useState(null); // ligne à ouvrir, demandée depuis « Mes notes »
   const [notesATraiter, setNotesATraiter] = useState(null); // compteur de l'onglet « Mes notes »
   const compterNotes = useCallback(async () => setNotesATraiter(await compterNotesATraiter()), []);
@@ -729,7 +746,7 @@ export default function RegistreInformation({ roleRegistre }) {
       setAnomalieCible(null);
       setLigneCible(null);
       setAnnee(a ?? null);
-      setVueListe(annuaire ? 'annuaire' : notes ? 'notes' : 'registres');
+      setVueListe(vueDeLAdresse({ annuaire, notes }));
       if (cle) setActive(cle);
     };
     globalThis.addEventListener('popstate', suivre);
@@ -967,7 +984,7 @@ export default function RegistreInformation({ roleRegistre }) {
                     )}
                     {notesParSection.get(s.key) && (
                       <span className="block whitespace-nowrap text-amber-700 dark:text-amber-300"
-                        title={`Vos notes personnelles : ${notesParSection.get(s.key).total}${notesParSection.get(s.key).aTraiter ? `, dont ${notesParSection.get(s.key).aTraiter} à traiter` : ', toutes traitées'}`}>
+                        title={titreNotes(notesParSection.get(s.key))}>
                         ✎ {notesParSection.get(s.key).total}
                       </span>
                     )}
@@ -979,7 +996,7 @@ export default function RegistreInformation({ roleRegistre }) {
           {lectureSeule && (
             <p className="mt-4 p-3 bg-blue-50 dark:bg-blue-900/20 rounded-lg text-xs">
               {cloture
-                ? `Registre ${annee} clôturé : il reste consultable, contrôlable et exportable.${gestionnaire ? ' Rouvrez-le depuis la liste des registres pour le modifier.' : ''}`
+                ? messageCloture(annee, gestionnaire)
                 : 'Consultation seule : la saisie du registre est réservée aux gestionnaires du registre.'}
             </p>
           )}

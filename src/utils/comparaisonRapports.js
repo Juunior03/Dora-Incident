@@ -83,11 +83,19 @@ const CHAMPS = [
 
 const lire = (objet, chemin) => chemin.split('.').reduce((o, k) => o?.[k], objet);
 
+// Ordre des chaînes identique au tri par défaut de JavaScript (unités de code UTF-16)
+function comparerTextes(a, b) {
+  const x = String(a);
+  const y = String(b);
+  if (x < y) return -1;
+  return x > y ? 1 : 0;
+}
+
 // Valeur comparable (chaîne) et valeur affichable
 function normaliser(valeur, type) {
   switch (type) {
     case 'liste':
-      return Array.isArray(valeur) ? [...valeur].sort().join(', ') : '';
+      return Array.isArray(valeur) ? [...valeur].sort(comparerTextes).join(', ') : '';
     case 'date': {
       if (!valeur) return '';
       const d = new Date(valeur);
@@ -97,15 +105,19 @@ function normaliser(valeur, type) {
       return valeur === '' || valeur === null || valeur === undefined ? '0' : String(Number(valeur));
     case 'booleen':
       return valeur ? 'Oui' : 'Non';
-    case 'telephone':
-      return valeur?.phone ? `${valeur.phone.startsWith('+') ? '' : valeur.countryCode ?? ''}${valeur.phone}` : '';
+    case 'telephone': {
+      if (!valeur?.phone) return '';
+      const indicatif = valeur.phone.startsWith('+') ? '' : valeur.countryCode ?? '';
+      return `${indicatif}${valeur.phone}`;
+    }
     case 'entites':
       return (valeur ?? [])
         .filter((e) => e?.name || e?.LEI)
         .map((e) => `${e.name || '—'} (${e.LEI || 'sans LEI'})`)
         .join(' ; ');
     default:
-      return typeof valeur === 'string' ? valeur.trim() : valeur === undefined || valeur === null ? '' : String(valeur);
+      if (typeof valeur === 'string') return valeur.trim();
+      return valeur === undefined || valeur === null ? '' : String(valeur);
   }
 }
 
@@ -126,7 +138,7 @@ export function rapportPrecedent(rapport, rapports) {
   const candidats = (rapports ?? []).filter((r) => r.id !== rapport.id
     && r.incidentId === rapport.incidentId
     && r.status === 'validated'
-    && ORDRE_RAPPORTS.indexOf(r.incidentSubmission) >= 0
+    && ORDRE_RAPPORTS.includes(r.incidentSubmission)
     && ORDRE_RAPPORTS.indexOf(r.incidentSubmission) < rang);
   candidats.sort((a, b) => (ORDRE_RAPPORTS.indexOf(b.incidentSubmission) - ORDRE_RAPPORTS.indexOf(a.incidentSubmission))
     || (new Date(b.validatedAt ?? 0) - new Date(a.validatedAt ?? 0)));

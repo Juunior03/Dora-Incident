@@ -4,7 +4,7 @@ import PropTypes from 'prop-types';
 import { useTheme } from '../utils/theme';
 import JournalActivite from './JournalActivite';
 
-const LEI_VALIDE = /^[A-Z0-9]{18}[0-9]{2}$/;
+const LEI_VALIDE = /^[A-Z0-9]{18}\d{2}$/;
 
 const ROLES_DECLARATIONS = {
   saisisseur: ['Saisisseur', 'Créer et modifier vos brouillons de déclaration'],
@@ -82,7 +82,7 @@ function ChoixTypes({ options, valeurs, onChange, id }) {
           className="flex-1 min-w-[12rem] px-2 py-1 bg-transparent focus:outline-none text-sm" autoComplete="off" />
       </div>
       {ouvert && proposes.length > 0 && (
-        <ul role="listbox" className="absolute z-20 mt-1 w-full max-w-md max-h-64 overflow-y-auto rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-lg py-1">
+        <ul className="absolute z-20 mt-1 w-full max-w-md max-h-64 overflow-y-auto rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-lg py-1">
           {proposes.map((o) => (
             <li key={o.value}>
               <button type="button" onClick={() => ajouter(o.value)} className="w-full text-left px-3 py-2 text-sm hover:bg-gray-50 dark:hover:bg-gray-700">{o.label.trim()}</button>
@@ -103,9 +103,14 @@ function EntiteDeclarante({ reglages, typesEntite, onEnregistrer, notifier }) {
   const modifie = !egal(form, initial);
   const lei = form.code.trim();
   const leiOk = LEI_VALIDE.test(lei);
-  const erreur = !form.name.trim() ? "Le nom légal de l'entité est obligatoire."
-    : !leiOk ? 'Le LEI doit compter 20 caractères : 18 lettres majuscules ou chiffres, puis 2 chiffres.'
-      : !form.affectedEntityType.length ? "Choisissez au moins un type d'entité." : null;
+  let erreur = null;
+  if (!form.name.trim()) erreur = "Le nom légal de l'entité est obligatoire.";
+  else if (!leiOk) erreur = 'Le LEI doit compter 20 caractères : 18 lettres majuscules ou chiffres, puis 2 chiffres.';
+  else if (!form.affectedEntityType.length) erreur = "Choisissez au moins un type d'entité.";
+  const configuree = reglages.isLocked;
+  let etatPied = '';
+  if (modifie) etatPied = erreur ?? 'Modifications non enregistrées';
+  else if (configuree) etatPied = 'Aucune modification';
   const enregistrer = async () => {
     setEnvoi(true);
     try {
@@ -117,7 +122,6 @@ function EntiteDeclarante({ reglages, typesEntite, onEnregistrer, notifier }) {
       setEnvoi(false);
     }
   };
-  const configuree = reglages.isLocked;
   return (
     <Carte
       titre="Entité déclarante"
@@ -128,7 +132,7 @@ function EntiteDeclarante({ reglages, typesEntite, onEnregistrer, notifier }) {
       pied={(
         <>
           <span className="text-xs text-gray-500 dark:text-gray-400">
-            {modifie ? (erreur ?? 'Modifications non enregistrées') : configuree ? 'Aucune modification' : ''}
+            {etatPied}
           </span>
           <div className="flex gap-2">
             <button type="button" disabled={!modifie || envoi} onClick={() => setForm(initial)}
@@ -260,9 +264,9 @@ export default function Parametres({ role, roleRegistre, email, reglages, typesE
         {active === 'journal' && <JournalActivite />}
       </div>
       {message && (
-        <div role="status" className={`fixed bottom-6 right-6 z-50 px-4 py-2.5 rounded-xl shadow-lg text-sm text-white ${message.type === 'erreur' ? 'bg-red-700' : 'bg-emerald-700'}`}>
+        <output className={`fixed bottom-6 right-6 z-50 px-4 py-2.5 rounded-xl shadow-lg text-sm text-white ${message.type === 'erreur' ? 'bg-red-700' : 'bg-emerald-700'}`}>
           {message.type === 'erreur' ? '✗ ' : '✓ '}{message.texte}
-        </div>
+        </output>
       )}
     </div>
   );

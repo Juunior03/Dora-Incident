@@ -6,7 +6,7 @@ const API = 'https://api.gleif.org/api/v1/lei-records';
 const TAILLE_LOT = 100;
 
 // Statuts d'enregistrement GLEIF acceptables pour un LEI « valide et actif »
-const STATUTS_OK = ['ISSUED', 'PENDING_TRANSFER', 'PENDING_ARCHIVAL'];
+const STATUTS_OK = new Set(['ISSUED', 'PENDING_TRANSFER', 'PENDING_ARCHIVAL']);
 
 // Recense les LEI à vérifier dans le registre, avec l'endroit où ils sont déclarés
 export async function collecterLei(annee) {
@@ -78,7 +78,7 @@ export function anomaliesGleif(refs, trouves) {
     const statut = g.registration?.status;
     if (statut === 'LAPSED') {
       ajouter(ref, 'avertissement', `Le LEI de l'entité${nom} n'a pas été renouvelé (statut « expiré » au GLEIF). Il reste utilisable, mais demandez son renouvellement`);
-    } else if (statut && !STATUTS_OK.includes(statut)) {
+    } else if (statut && !STATUTS_OK.has(statut)) {
       ajouter(ref, 'bloquant', `Le LEI de l'entité${nom} n'est plus valide (statut « ${statut} » au GLEIF). Vérifiez-le ou utilisez le LEI qui l'a remplacé`);
     }
     if (ref.pays && ref.modele === 'B_01.02' && ref.colonne === '0010') {

@@ -21,6 +21,7 @@ function FenetreNouvelleAnnee({ annees, onCreer, onFermer }) {
   const valeur = Number(annee);
   const invalide = !/^\d{4}$/.test(annee) || valeur < 2020 || valeur > 2100;
   const existe = annees.some((a) => a.annee === valeur);
+  const anneeAffichee = invalide ? '' : valeur;
 
   const creer = async () => {
     setEnCours(true);
@@ -31,7 +32,7 @@ function FenetreNouvelleAnnee({ annees, onCreer, onFermer }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-labelledby="titre-nouvelle-annee">
+    <dialog open className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 m-0 h-full max-h-none w-full max-w-none border-0 text-inherit" aria-modal="true" aria-labelledby="titre-nouvelle-annee">
       <div className="w-full max-w-md rounded-2xl bg-white dark:bg-gray-900 p-6 shadow-xl">
         <h4 id="titre-nouvelle-annee" className="text-lg font-semibold">Nouveau registre</h4>
         <p className="mt-1 text-sm opacity-70">Un registre par année, arrêté au 31 décembre.</p>
@@ -43,7 +44,7 @@ function FenetreNouvelleAnnee({ annees, onCreer, onFermer }) {
 
         <fieldset className="mt-4 space-y-2 text-sm">
           <legend className="font-medium mb-1">Contenu de départ</legend>
-          {derniere && <label className="flex items-start gap-2 cursor-pointer">
+          {derniere !== null && <label className="flex items-start gap-2 cursor-pointer">
             <input type="radio" name="mode-annee" checked={mode === 'copie'} onChange={() => setMode('copie')} className="mt-1" />
             <span>
               Copie du registre{' '}
@@ -57,7 +58,7 @@ function FenetreNouvelleAnnee({ annees, onCreer, onFermer }) {
           <label className="flex items-start gap-2 cursor-pointer">
             <input type="radio" name="mode-annee" checked={mode === 'vierge'} onChange={() => setMode('vierge')} className="mt-1" />
             <span>
-              Registre vierge
+              <span className="block">Registre vierge</span>
               <span className="block text-xs opacity-70">Pour repartir d'un import Excel complet.</span>
             </span>
           </label>
@@ -69,11 +70,11 @@ function FenetreNouvelleAnnee({ annees, onCreer, onFermer }) {
           <button type="button" onClick={onFermer} className="px-4 py-2 rounded-lg bg-gray-200 dark:bg-gray-700 hover:bg-gray-300">Annuler</button>
           <button type="button" onClick={creer} disabled={invalide || existe || enCours}
             className="px-4 py-2 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50">
-            {enCours ? 'Création…' : `Créer le registre ${invalide ? '' : valeur}`}
+            {enCours ? 'Création…' : `Créer le registre ${anneeAffichee}`}
           </button>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }
 
@@ -105,13 +106,17 @@ async function compter(annee) {
 
 // Chiffre d'une ligne : valeur, libellé ; rouge pour les anomalies bloquantes, zéro grisé
 function Chiffre({ valeur, libelle, alerte = false }) {
-  const zero = valeur === 0;
-  const texte = valeur === undefined ? '…' : valeur === null ? '—' : nombre(valeur);
+  // undefined : en cours de calcul ; null : indisponible
+  const absent = valeur === undefined || valeur === null;
+  let texte = nombre(valeur ?? 0);
+  if (valeur === undefined) texte = '…';
+  else if (valeur === null) texte = '—';
+  let couleur = '';
+  if (alerte && valeur > 0) couleur = 'text-red-700 dark:text-red-400';
+  else if (valeur === 0 || absent) couleur = 'text-gray-400 dark:text-gray-500';
   return (
     <div className="min-w-[6.5rem]">
-      <p className={`text-base font-semibold tabular-nums leading-tight ${alerte && valeur > 0
-        ? 'text-red-700 dark:text-red-400'
-        : zero || valeur === undefined || valeur === null ? 'text-gray-400 dark:text-gray-500' : ''}`}>{texte}</p>
+      <p className={`text-base font-semibold tabular-nums leading-tight ${couleur}`}>{texte}</p>
       <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{libelle}</p>
     </div>
   );
@@ -164,10 +169,20 @@ MenuActions.propTypes = {
   onExporterExcel: PropTypes.func.isRequired,
 };
 
+// « Clôturé le 31/03/2025 » ou « Ouvert · au 31/12/2025 »
+function statutRegistre(a) {
+  if (a.statut !== 'cloture') return `Ouvert · au 31/12/${a.annee}`;
+  const le = a.cloture_le ? ` le ${date(a.cloture_le)}` : '';
+  return `Clôturé${le}`;
+}
+
 function LigneRegistre({ registre: a, comptes: c, gestionnaire, onOuvrir, onExporter, onExporterExcel, onCloturer, onRouvrir }) {
   const cloture = a.statut === 'cloture';
   // undefined : en cours de calcul ; null : indisponible
-  const v = (n) => (!c ? undefined : c.erreur || n === null || n === undefined ? null : n);
+  const v = (n) => {
+    if (!c) return undefined;
+    return c.erreur || n === null || n === undefined ? null : n;
+  };
   const autres = c && !c.erreur ? c.total - c.bloquantes : null;
   return (
     <li className="flex flex-wrap items-center gap-x-6 gap-y-3 px-1 py-5 border-t first:border-t-0 border-gray-200 dark:border-gray-700/70 hover:bg-gray-50/70 dark:hover:bg-white/5 transition-colors">
@@ -176,7 +191,7 @@ function LigneRegistre({ registre: a, comptes: c, gestionnaire, onOuvrir, onExpo
           <span className="sr-only">Registre d&apos;information </span>{a.annee}
         </h3>
         <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-          {cloture ? `Clôturé${a.cloture_le ? ` le ${date(a.cloture_le)}` : ''}` : `Ouvert · au 31/12/${a.annee}`}
+          {statutRegistre(a)}
         </p>
       </div>
 
@@ -228,7 +243,9 @@ export default function ListeRegistres({ annees, gestionnaire, onOuvrir, onExpor
     let annule = false;
     setComptes({});
     for (const a of annees) {
-      compter(a.annee).then((c) => { if (!annule) setComptes((prec) => ({ ...prec, [a.annee]: c })); });
+      compter(a.annee)
+        .catch(() => ({ erreur: true }))
+        .then((c) => { if (!annule) setComptes((prec) => ({ ...prec, [a.annee]: c })); });
     }
     return () => { annule = true; };
   }, [annees]);

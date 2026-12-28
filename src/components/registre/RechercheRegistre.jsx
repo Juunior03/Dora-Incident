@@ -27,6 +27,12 @@ async function indexer(annee) {
   }));
 }
 
+// Champ de la ligne où l'un des mots cherchés apparaît
+const champTrouve = (ligne, mots) => ligne.champs.find((c) => {
+  const contenu = normaliser(`${c.texte} ${c.brut}`);
+  return mots.some((m) => contenu.includes(m));
+});
+
 export default function RechercheRegistre({ annee, onOuvrirLigne, onOuvrirTableau }) {
   const [texte, setTexte] = useState('');
   const [index, setIndex] = useState(null); // null = pas encore chargé
@@ -37,8 +43,11 @@ export default function RechercheRegistre({ annee, onOuvrirLigne, onOuvrirTablea
   // Index rechargé à chaque mise au point du champ : il reflète les dernières modifications
   const charger = async () => {
     setChargement(true);
-    setIndex(await indexer(annee));
-    setChargement(false);
+    try {
+      setIndex(await indexer(annee));
+    } finally {
+      setChargement(false);
+    }
   };
   useEffect(() => {
     const fermer = (e) => { if (zone.current && !zone.current.contains(e.target)) setOuvert(false); };
@@ -55,7 +64,7 @@ export default function RechercheRegistre({ annee, onOuvrirLigne, onOuvrirTablea
       const lignes = trouvees.filter((l) => l.section === section).map((l) => ({
         ...l,
         // Champ où le texte a été trouvé, à afficher sous le titre de la ligne
-        champ: l.champs.find((c) => mots.some((m) => normaliser(`${c.texte} ${c.brut}`).includes(m))),
+        champ: champTrouve(l, mots),
       }));
       return { section, lignes };
     }).filter((g) => g.lignes.length);
@@ -68,7 +77,7 @@ export default function RechercheRegistre({ annee, onOuvrirLigne, onOuvrirTablea
   return (
     <div ref={zone} className="relative ml-auto w-full sm:w-96">
       <input type="search" value={texte} placeholder="Rechercher dans tout le registre…" aria-label="Rechercher dans tout le registre"
-        onFocus={() => { setOuvert(true); charger(); }}
+        onFocus={() => { setOuvert(true); charger().catch(() => setIndex([])); }}
         onChange={(e) => { setTexte(e.target.value); setOuvert(true); }}
         onKeyDown={(e) => { if (e.key === 'Escape') setOuvert(false); }}
         className="w-full px-3 py-1.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-sm" />

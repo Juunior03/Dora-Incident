@@ -356,7 +356,7 @@ export const MESSAGES_CONTRAINTES = {
 
 // Annuaire des prestataires TIC (outil de travail, hors registre) : identité reprise des règles de
 // B_05.01, sans code de colonne EBA, et informations internes jamais transmises
-const IDENTITE_ANNUAIRE = ['code', 'type_code', 'code_supp', 'type_code_supp', 'raison_sociale', 'nom_latin', 'type_personne', 'pays_siege'];
+const IDENTITE_ANNUAIRE = new Set(['code', 'type_code', 'code_supp', 'type_code_supp', 'raison_sociale', 'nom_latin', 'type_personne', 'pays_siege']);
 export const STATUTS_ANNUAIRE = [
   { value: 'actif', label: 'Actif' },
   { value: 'inactif', label: 'Inactif' },
@@ -367,7 +367,7 @@ export const ANNUAIRE = {
   table: 'prestataires_annuaire',
   title: 'Annuaire des prestataires',
   identite: SECTIONS.find((s) => s.key === 'prestataires').fields
-    .filter((f) => IDENTITE_ANNUAIRE.includes(f.name))
+    .filter((f) => IDENTITE_ANNUAIRE.has(f.name))
     .map(({ code, ...f }) => f), // eslint-disable-line no-unused-vars
   internes: [
     { name: 'responsable_interne', label: 'Responsable interne', type: 'text' },

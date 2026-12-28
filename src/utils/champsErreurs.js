@@ -80,13 +80,19 @@ const ETAPE_IDENTITE = /^(incidentSubmission|reportCurrency|submittingEntity|aff
 const ETAPE_CONTACTS = /^(primaryContact|secondaryContact)\b/;
 
 /** { champ, numero, etape } du champ visé par un message de validation, ou null s'il n'est pas reconnu */
+// Étape du formulaire où se trouve le champ : 0 identité, 1 contacts, 2 suite du rapport
+function etapeDuChamp(chemin) {
+  if (ETAPE_IDENTITE.test(chemin)) return 0;
+  if (ETAPE_CONTACTS.test(chemin)) return 1;
+  return 2;
+}
+
 export function champDeLErreur(message, rapport) {
   for (const [motif, champ, numero] of CORRESPONDANCES) {
     const m = motif.exec(message);
     if (m) {
       const chemin = typeof champ === 'function' ? champ(m, rapport) : champ;
-      const etape = ETAPE_IDENTITE.test(chemin) ? 0 : ETAPE_CONTACTS.test(chemin) ? 1 : 2;
-      return { champ: chemin, numero, etape };
+      return { champ: chemin, numero, etape: etapeDuChamp(chemin) };
     }
   }
   return null;

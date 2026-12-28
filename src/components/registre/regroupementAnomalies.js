@@ -42,7 +42,14 @@ export function objetAnomalie(a) {
   if (a.reference && parts.length === 1 && MODELES_CONTRAT.has(a.modele)) {
     return { cle: `contrat|${a.reference}`, type: 'Contrat' };
   }
-  return { cle: `${a.section ?? a.modele}|${a.reference ?? `*${a.modele}`}`, type: NATURE[a.section] ?? TITRES[a.section] ?? a.modele };
+  const reference = a.reference ?? `*${a.modele}`;
+  return { cle: `${a.section ?? a.modele}|${reference}`, type: NATURE[a.section] ?? TITRES[a.section] ?? a.modele };
+}
+
+// Ordre des chaînes identique au tri par défaut de JavaScript (unités de code UTF-16)
+function comparerTextes(a, b) {
+  if (a < b) return -1;
+  return a > b ? 1 : 0;
 }
 
 /** Regroupe les anomalies par ligne ; chaque groupe prend la gravité la plus forte de ses anomalies */
@@ -59,7 +66,7 @@ export function regrouperAnomalies(anomalies) {
     // l'anomalie la plus grave ; les anomalies de ce tableau sont signalées ensemble dans le formulaire
     const principale = liste.find((a) => a.section === 'contrats' && g.cle.startsWith('contrat|')) ?? liste[0];
     const memeTableau = liste.filter((a) => a.section === principale.section && a.modele === principale.modele);
-    const colonnes = [...new Set(memeTableau.flatMap((a) => (a.colonne ? a.colonne.split(',') : [])))].sort();
+    const colonnes = [...new Set(memeTableau.flatMap((a) => (a.colonne ? a.colonne.split(',') : [])))].sort(comparerTextes);
     const reference = memeTableau.find((a) => a.reference?.split(' / ').length === 3)?.reference ?? principale.reference;
     return {
       ...g,
