@@ -15,6 +15,7 @@ import ListeRegistres from './ListeRegistres';
 import AnnuairePrestataires from './AnnuairePrestataires';
 import AjoutDepuisAnnuaire from './AjoutDepuisAnnuaire';
 import MesNotes from './MesNotes';
+import { chargerRolesPrestataires, correspondAuFiltre, FILTRES_ROLE, ROLES } from './rolesPrestataires';
 import RapportAnomalies from './RapportAnomalies';
 import ExportAcpr from './ExportAcpr';
 import ImportExcel from './ImportExcel';
@@ -97,6 +98,10 @@ function EditeurSection({ annee, section, lectureSeule, onChangement, anomalie, 
   const [recherche, setRecherche] = useState('');
   const [ajoutAnnuaire, setAjoutAnnuaire] = useState(false);
   const [notes, setNotes] = useState(new Map()); // notes personnelles du compte connecté, par clé de ligne
+  // Tableau B_05.01 : rôle déduit de chaque ligne (prestataire direct, sous-traitant, mère ultime)
+  const avecRoles = section.key === 'prestataires';
+  const [roles, setRoles] = useState(new Map());
+  const [filtreRole, setFiltreRole] = useState('');
   const refFormulaire = useRef(null);
   const [ligneAMontrer, setLigneAMontrer] = useState(null);
   const cleLigne = (ligne) => section.pk.map((c) => ligne[c]).join('|');
@@ -121,6 +126,7 @@ function EditeurSection({ annee, section, lectureSeule, onChangement, anomalie, 
       setLignes([]);
     } else {
       setLignes(data);
+      if (avecRoles) setRoles(await chargerRolesPrestataires(annee, data));
     }
 
     const options = {};
@@ -130,7 +136,7 @@ function EditeurSection({ annee, section, lectureSeule, onChangement, anomalie, 
     }
     setFkOptions(options);
     setChargement(false);
-  }, [section, champsFk, compterEnAttente, annee]);
+  }, [section, champsFk, compterEnAttente, annee, avecRoles]);
 
   useEffect(() => {
     setEdition(null);
@@ -348,8 +354,21 @@ function EditeurSection({ annee, section, lectureSeule, onChangement, anomalie, 
 
   const colonnes = section.fields.filter((f) => f.list);
   // Recherche sur les valeurs affichées (libellés des listes) et les valeurs brutes de chaque champ
-  const lignesFiltrees = filtrerParRecherche(lignes, recherche,
-    (ligne) => [...section.fields.flatMap((f) => [libelle(f, ligne[f.name]), ligne[f.name]]), notes.get(cleLigne(ligne))]);
+  const libellesRoles = (ligne) => (roles.get(ligne.id)?.roles ?? []).map((x) => ROLES[x].libelle);
+  const lignesDuRole = avecRoles ? lignes.filter((l) => correspondAuFiltre(roles.get(l.id), filtreRole)) : lignes;
+  const lignesFiltrees = filtrerParRecherche(lignesDuRole, recherche,
+    (ligne) => [...section.fields.flatMap((f) => [libelle(f, ligne[f.name]), ligne[f.name]]), notes.get(cleLigne(ligne)),
+      ...(avecRoles ? libellesRoles(ligne) : [])]);
+  const badgesRole = (ligne) => {
+    const info = roles.get(ligne.id);
+    if (!info) return null;
+    return info.roles.map((x) => (
+      <span key={x} className={`inline-block mr-1 mb-1 px-2 py-0.5 rounded-full text-xs whitespace-nowrap ${ROLES[x].classes}`}
+        title={x === 'mere' ? `Mère ultime de : ${info.filiales.join(', ')}` : undefined}>
+        {ROLES[x].libelle}{x === 'mere' ? ` · ${info.filiales.length}` : ''}
+      </span>
+    ));
+  };
   const peutAjouter = !lectureSeule && !(section.single && lignes.length > 0);
 
   return (
@@ -476,6 +495,15 @@ function EditeurSection({ annee, section, lectureSeule, onChangement, anomalie, 
       {edition && (
         <div ref={refFormulaire} className="apparition-formulaire mb-6 p-4 rounded-xl border dark:border-gray-700 bg-gray-50 dark:bg-gray-800/50 scroll-mt-[calc(var(--entete)+1rem)]">
           <h4 className="font-medium mb-3">{edition.original ? 'Modifier la ligne' : 'Nouvelle ligne'}</h4>
+          {avecRoles && edition.original && roles.get(edition.original.id) && (
+            <p className="mb-3 text-sm flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span className="opacity-70">Rôle dans le registre :</span>
+              {badgesRole(edition.original)}
+              {roles.get(edition.original.id).filiales.length > 0 && (
+                <span className="opacity-70">— mère ultime de {roles.get(edition.original.id).filiales.join(', ')}</span>
+              )}
+            </p>
+          )}
           {champsACorriger.size > 0 && (
             <p className="mb-3 text-sm text-red-700 dark:text-red-300">
               Les champs encadrés en rouge sont à compléter ou à corriger pour résoudre l'anomalie.
@@ -527,16 +555,34 @@ function EditeurSection({ annee, section, lectureSeule, onChangement, anomalie, 
         <p className="p-4 rounded-lg bg-gray-50 dark:bg-gray-800 text-sm">Aucune ligne pour le moment.</p>
       ) : (
         <>
-        <ChampRecherche valeur={recherche} onChange={setRecherche} resultats={lignesFiltrees.length} total={lignes.length}
+        {avecRoles && (
+          <div className="flex flex-wrap items-center gap-2 mb-3" role="radiogroup" aria-label="Rôle dans le registre">
+            {FILTRES_ROLE.map(([v, lib]) => {
+              const n = lignes.filter((l) => correspondAuFiltre(roles.get(l.id), v)).length;
+              return (
+                <button key={v || 'tous'} type="button" role="radio" aria-checked={filtreRole === v} onClick={() => setFiltreRole(v)}
+                  className={`px-3 py-1 rounded-full text-sm transition-colors ${filtreRole === v
+                    ? 'bg-indigo-600 text-white' : 'bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700'}`}>
+                  {lib}<span className={`ml-1.5 text-xs ${filtreRole === v ? 'opacity-90' : 'opacity-60'}`}>{n}</span>
+                </button>
+              );
+            })}
+            <span className="text-xs opacity-60 ml-1">Rôle déduit des services contractés, de la sous-traitance et des rattachements à une mère ultime.</span>
+          </div>
+        )}
+        <ChampRecherche valeur={recherche} onChange={setRecherche} resultats={lignesFiltrees.length} total={lignesDuRole.length}
           placeholder={`Rechercher dans « ${section.title} » (${lignes.length.toLocaleString('fr-FR')} ligne${lignes.length > 1 ? 's' : ''})`} />
         {lignesFiltrees.length === 0 ? (
-          <p className="p-4 rounded-lg bg-gray-50 dark:bg-gray-800 text-sm">Aucune ligne ne correspond à « {recherche.trim()} ».</p>
+          <p className="p-4 rounded-lg bg-gray-50 dark:bg-gray-800 text-sm">
+            {recherche.trim() ? `Aucune ligne ne correspond à « ${recherche.trim()} ».` : 'Aucune ligne pour ce rôle.'}
+          </p>
         ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="text-left border-b dark:border-gray-700">
                 {colonnes.map((f) => <th key={f.name} className="py-2 pr-4 font-medium">{f.label}</th>)}
+                {avecRoles && <th className="py-2 pr-4 font-medium">Rôle</th>}
                 <th className="py-2" />
               </tr>
             </thead>
@@ -552,6 +598,7 @@ function EditeurSection({ annee, section, lectureSeule, onChangement, anomalie, 
                       )}
                     </td>
                   ))}
+                  {avecRoles && <td className="py-2 pr-4">{badgesRole(ligne)}</td>}
                   <td className="py-2 whitespace-nowrap text-right">
                     <button onClick={() => ouvrir(ligne)} className="px-3 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 mr-2">
                       {lectureSeule ? 'Voir' : 'Modifier'}
