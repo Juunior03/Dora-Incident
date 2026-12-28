@@ -64,3 +64,12 @@ export async function enregistrerNote(annee, section, ligne, texte) {
 export async function renommerNote(annee, section, ancienne, nouvelle) {
   return supabase.from('registre_notes').update({ ligne: nouvelle }).eq('annee', annee).eq('section', section).eq('ligne', ancienne);
 }
+
+/** Toutes les notes personnelles du compte connecté, la plus récemment modifiée d'abord */
+export async function chargerMesNotes() {
+  return supabase.from('registre_notes').select('id, annee, section, ligne, texte, modifie_le').order('modifie_le', { ascending: false });
+}
+
+export async function supprimerNote(id) {
+  return supabase.from('registre_notes').delete().eq('id', id);
+}

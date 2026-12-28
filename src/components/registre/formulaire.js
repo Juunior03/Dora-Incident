@@ -37,3 +37,19 @@ export function formulaireVide(section) {
     section.fields.map((f) => [f.name, f.default === undefined ? '' : String(f.default)]),
   );
 }
+
+/** Valeur affichée d'un champ : libellé de l'option, ou de la ligne liée (fkLignes : lignes du tableau lié) */
+export function libelleValeur(field, value, fkLignes = []) {
+  if (value === null || value === undefined || value === '') return '—';
+  if (field.type === 'fk') {
+    const liee = fkLignes.find((r) => r[field.fk.value] === value);
+    return liee ? field.fk.label(liee) : String(value);
+  }
+  if (field.type === 'select') {
+    const options = field.groups ? field.groups.flatMap((g) => g.options) : field.options || [];
+    return options.find((o) => o.value === value)?.label ?? String(value);
+  }
+  if (field.type === 'bool' || field.type === 'boolRequired') return value ? 'Oui' : 'Non';
+  if (Array.isArray(value)) return value.join(', ');
+  return String(value);
+}

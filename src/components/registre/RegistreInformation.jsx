@@ -14,6 +14,7 @@ import { formulaireVide, versBase, versFormulaire } from './formulaire';
 import ListeRegistres from './ListeRegistres';
 import AnnuairePrestataires from './AnnuairePrestataires';
 import AjoutDepuisAnnuaire from './AjoutDepuisAnnuaire';
+import MesNotes from './MesNotes';
 import RapportAnomalies from './RapportAnomalies';
 import ExportAcpr from './ExportAcpr';
 import ImportExcel from './ImportExcel';
@@ -86,7 +87,7 @@ function cibleAnomalie(sectionKey, anomalie, lignes, fkOptions, section) {
   }
 }
 
-function EditeurSection({ annee, section, lectureSeule, onChangement, anomalie, onRetourRapport }) {
+function EditeurSection({ annee, section, lectureSeule, onChangement, anomalie, onRetourRapport, ligneAOuvrir }) {
   const [lignes, setLignes] = useState([]);
   const [chargement, setChargement] = useState(true);
   const [erreur, setErreur] = useState('');
@@ -142,6 +143,9 @@ function EditeurSection({ annee, section, lectureSeule, onChangement, anomalie, 
   );
   const [anomalieOuverte, setAnomalieOuverte] = useState(null);
   const [rejetTraite, setRejetTraite] = useState(null); // null | 'enregistre' | 'ecarte'
+  // Ligne demandée depuis « Mes notes » : son formulaire s'ouvre sur la note
+  const [versNote, setVersNote] = useState(false);
+  const [ligneOuverte, setLigneOuverte] = useState(null);
   useEffect(() => {
     if (!anomalie || chargement || anomalieOuverte === anomalie) return;
     setAnomalieOuverte(anomalie);
@@ -302,11 +306,30 @@ function EditeurSection({ annee, section, lectureSeule, onChangement, anomalie, 
     }
     return set;
   }, [anomalie, edition, lectureSeule, section, fkOptions, champsVises]);
-  // À l'ouverture du formulaire (ou d'une autre ligne) : le premier champ à corriger s'il y en a,
-  // sinon le formulaire lui-même, est amené à l'écran
+  useEffect(() => {
+    if (!ligneAOuvrir || chargement || ligneOuverte === ligneAOuvrir) return;
+    setLigneOuverte(ligneAOuvrir);
+    const ligne = lignes.find((l) => cleLigne(l) === ligneAOuvrir);
+    if (ligne) {
+      setVersNote(true);
+      ouvrir(ligne);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ligneAOuvrir, chargement, lignes]);
+
+  // À l'ouverture du formulaire (ou d'une autre ligne) : la note si on vient de « Mes notes », le
+  // premier champ à corriger s'il y en a, sinon le formulaire lui-même, est amené à l'écran
   const jetonFormulaire = edition ? (edition.original ? cleLigne(edition.original) : 'nouvelle') : null;
   useEffect(() => {
     if (!jetonFormulaire) return;
+    const note = versNote ? document.querySelector('[data-note-personnelle]') : null;
+    if (note) {
+      setVersNote(false);
+      amenerAuFormulaire(note);
+      note.classList.add('ring-2', 'ring-amber-400');
+      setTimeout(() => note.classList.remove('ring-2', 'ring-amber-400'), 2000);
+      return;
+    }
     const el = anomalie ? document.querySelector('[data-a-corriger]') : null;
     if (el) {
       el.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -555,6 +578,7 @@ EditeurSection.propTypes = {
   onChangement: PropTypes.func.isRequired,
   anomalie: PropTypes.object,
   onRetourRapport: PropTypes.func,
+  ligneAOuvrir: PropTypes.string,
 };
 
 // Barre de défilement visible pendant le défilement, masquée 3 s après le dernier mouvement
@@ -564,10 +588,13 @@ EditeurSection.propTypes = {
 function lireAdresseRegistre() {
   const [segment, a, b] = (globalThis.location?.hash ?? '').replace(/^#\/?/, '').split('/');
   if (segment === 'registre' && a === 'annuaire') return { annuaire: true };
+  if (segment === 'registre' && a === 'notes') return { notes: true };
   if (segment !== 'registre' || !/^\d{4}$/.test(a ?? '')) return {};
   const connues = [RAPPORT, EXPORT, IMPORT, ...SECTIONS.map((x) => x.key)];
   return { annee: Number(a), cle: connues.includes(b) ? b : null };
 }
+
+const adresseListe = (vue) => ({ annuaire: '#registre/annuaire', notes: '#registre/notes' }[vue] ?? '#registre');
 
 function useBarreDiscrete() {
   // Référence par fonction : le panneau peut apparaître après le premier affichage (liste des registres)
@@ -597,17 +624,19 @@ export default function RegistreInformation({ roleRegistre }) {
   const [annees, setAnnees] = useState(null); // null = chargement
   const [erreurAnnees, setErreurAnnees] = useState('');
   const [annee, setAnnee] = useState(adresse.annee ?? null); // null = liste des registres ou annuaire
-  const [vueListe, setVueListe] = useState(adresse.annuaire ? 'annuaire' : 'registres');
+  const [vueListe, setVueListe] = useState(adresse.annuaire ? 'annuaire' : adresse.notes ? 'notes' : 'registres');
+  const [ligneCible, setLigneCible] = useState(null); // ligne à ouvrir, demandée depuis « Mes notes »
   useEffect(() => {
-    const cible = annee ? `#registre/${annee}/${active}` : vueListe === 'annuaire' ? '#registre/annuaire' : '#registre';
+    const cible = annee ? `#registre/${annee}/${active}` : adresseListe(vueListe);
     if (globalThis.location.hash !== cible) globalThis.history.replaceState(null, '', cible);
   }, [annee, active, vueListe]);
   useEffect(() => {
     const suivre = () => {
-      const { annee: a, cle, annuaire } = lireAdresseRegistre();
+      const { annee: a, cle, annuaire, notes } = lireAdresseRegistre();
       setAnomalieCible(null);
+      setLigneCible(null);
       setAnnee(a ?? null);
-      setVueListe(annuaire ? 'annuaire' : 'registres');
+      setVueListe(annuaire ? 'annuaire' : notes ? 'notes' : 'registres');
       if (cle) setActive(cle);
     };
     globalThis.addEventListener('popstate', suivre);
@@ -616,16 +645,25 @@ export default function RegistreInformation({ roleRegistre }) {
   const ouvrirRegistre = (a) => {
     globalThis.history.pushState(null, '', `#registre/${a}/${active}`);
     setAnomalieCible(null);
+    setLigneCible(null);
     setAnnee(a);
+  };
+  const ouvrirNote = (n) => {
+    globalThis.history.pushState(null, '', `#registre/${n.annee}/${n.section}`);
+    setAnomalieCible(null);
+    setLigneCible(n.ligne);
+    setActive(n.section);
+    setAnnee(n.annee);
   };
   const retourListe = () => {
     globalThis.history.pushState(null, '', '#registre');
     setAnomalieCible(null);
+    setLigneCible(null);
     setVueListe('registres');
     setAnnee(null);
   };
   const changerVueListe = (v) => {
-    globalThis.history.pushState(null, '', v === 'annuaire' ? '#registre/annuaire' : '#registre');
+    globalThis.history.pushState(null, '', adresseListe(v));
     setVueListe(v);
   };
   const [compteurs, setCompteurs] = useState({});
@@ -674,6 +712,7 @@ export default function RegistreInformation({ roleRegistre }) {
 
   const ouvrirSection = (cle, anomalie = null) => {
     setAnomalieCible(anomalie);
+    setLigneCible(null);
     setActive(cle);
   };
 
@@ -700,7 +739,7 @@ export default function RegistreInformation({ roleRegistre }) {
     return (
       <div>
         <div role="tablist" aria-label="Registre d'information" className="flex gap-1 mb-4">
-          {[['registres', 'Registres'], ['annuaire', 'Annuaire des prestataires']].map(([v, libelle]) => (
+          {[['registres', 'Registres'], ['annuaire', 'Annuaire des prestataires'], ['notes', 'Mes notes']].map(([v, libelle]) => (
             <button key={v} type="button" role="tab" aria-selected={vueListe === v} onClick={() => changerVueListe(v)}
               className={`px-4 py-2 rounded-lg text-sm transition-colors ${vueListe === v
                 ? 'bg-white dark:bg-white/10 shadow font-medium text-indigo-700 dark:text-indigo-300'
@@ -709,12 +748,19 @@ export default function RegistreInformation({ roleRegistre }) {
             </button>
           ))}
         </div>
-        {vueListe === 'annuaire' ? (
+        {vueListe === 'annuaire' && (
           <div className="p-6 rounded-2xl bg-white/90 dark:bg-white/5 shadow">
             <h2 className="text-xl font-semibold mb-1">Annuaire des prestataires TIC</h2>
             <AnnuairePrestataires gestionnaire={gestionnaire} />
           </div>
-        ) : (
+        )}
+        {vueListe === 'notes' && (
+          <div className="p-6 rounded-2xl bg-white/90 dark:bg-white/5 shadow">
+            <h2 className="text-xl font-semibold mb-1">Mes notes</h2>
+            <MesNotes onOuvrir={ouvrirNote} />
+          </div>
+        )}
+        {vueListe === 'registres' && (
           <ListeRegistres annees={annees} gestionnaire={gestionnaire} onOuvrir={ouvrirRegistre}
             onCreer={creerAnnee} onCloturer={cloturerAnnee} onRouvrir={rouvrirAnnee} />
         )}
@@ -821,13 +867,14 @@ export default function RegistreInformation({ roleRegistre }) {
         )}
         {![RAPPORT, EXPORT, IMPORT].includes(active) && (
           <EditeurSection
-            key={`${annee}|${section.key}|${anomalieCible?.reference ?? ''}|${anomalieCible?.message ?? ''}`}
+            key={`${annee}|${section.key}|${anomalieCible?.reference ?? ''}|${anomalieCible?.message ?? ''}|${ligneCible ?? ''}`}
             annee={annee}
             section={section}
             lectureSeule={lectureSeule}
             onChangement={chargerCompteurs}
             anomalie={anomalieCible}
             onRetourRapport={() => ouvrirSection(RAPPORT)}
+            ligneAOuvrir={ligneCible}
           />
         )}
       </section>
