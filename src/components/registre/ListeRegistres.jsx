@@ -1,7 +1,7 @@
 // Liste des registres d'information (un par année) : nom, statut, anomalies et lignes en attente.
 // Un clic ouvre le registre. Création d'un registre (copie d'une année ou registre vierge), clôture et
 // réouverture à l'initiative du gestionnaire.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import { supabase } from '../../supabaseClient';
 import { chargerToutesAnomalies, compterGroupes, regrouperAnomalies } from './regroupementAnomalies';
@@ -122,7 +122,43 @@ Chiffre.propTypes = {
   alerte: PropTypes.bool,
 };
 
-function LigneRegistre({ registre: a, comptes: c, gestionnaire, onOuvrir, onCloturer, onRouvrir }) {
+// Menu « ⋯ » d'une ligne : actions moins fréquentes (export ACPR)
+function MenuActions({ annee, onExporter }) {
+  const [ouvert, setOuvert] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!ouvert) return undefined;
+    const fermer = (e) => { if (!ref.current?.contains(e.target)) setOuvert(false); };
+    const echap = (e) => { if (e.key === 'Escape') setOuvert(false); };
+    document.addEventListener('mousedown', fermer);
+    document.addEventListener('keydown', echap);
+    return () => { document.removeEventListener('mousedown', fermer); document.removeEventListener('keydown', echap); };
+  }, [ouvert]);
+  return (
+    <div ref={ref} className="relative">
+      <button type="button" onClick={() => setOuvert((o) => !o)} aria-haspopup="menu" aria-expanded={ouvert}
+        aria-label={`Autres actions sur le registre ${annee}`} title="Autres actions"
+        className="w-8 h-8 rounded-lg flex items-center justify-center text-lg leading-none text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-800 dark:hover:text-gray-200 transition-colors">
+        ⋯
+      </button>
+      {ouvert && (
+        <div role="menu" className="absolute right-0 top-full mt-1 z-20 min-w-[13rem] py-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-lg">
+          <button type="button" role="menuitem" onClick={() => { setOuvert(false); onExporter(annee); }}
+            className="w-full text-left px-4 py-2 text-sm hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors">
+            Exporter pour l&apos;ACPR
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+MenuActions.propTypes = {
+  annee: PropTypes.number.isRequired,
+  onExporter: PropTypes.func.isRequired,
+};
+
+function LigneRegistre({ registre: a, comptes: c, gestionnaire, onOuvrir, onExporter, onCloturer, onRouvrir }) {
   const cloture = a.statut === 'cloture';
   // undefined : en cours de calcul ; null : indisponible
   const v = (n) => (!c ? undefined : c.erreur || n === null || n === undefined ? null : n);
@@ -146,7 +182,7 @@ function LigneRegistre({ registre: a, comptes: c, gestionnaire, onOuvrir, onClot
         <Chiffre valeur={v(c?.prestataires)} libelle="prestataires" />
       </div>
 
-      <div className="flex items-center gap-5 ml-auto text-sm">
+      <div className="flex items-center gap-4 ml-auto text-sm">
         {gestionnaire && (
           <button type="button" onClick={() => (cloture ? onRouvrir(a.annee) : onCloturer(a.annee))}
             aria-label={`${cloture ? 'Rouvrir' : 'Clôturer'} le registre ${a.annee}`}
@@ -159,6 +195,7 @@ function LigneRegistre({ registre: a, comptes: c, gestionnaire, onOuvrir, onClot
           className="font-medium text-indigo-700 dark:text-indigo-300 hover:text-indigo-900 dark:hover:text-indigo-100 transition-colors">
           {cloture ? 'Consulter →' : 'Ouvrir →'}
         </button>
+        <MenuActions annee={a.annee} onExporter={onExporter} />
       </div>
     </li>
   );
@@ -169,11 +206,12 @@ LigneRegistre.propTypes = {
   comptes: PropTypes.object,
   gestionnaire: PropTypes.bool,
   onOuvrir: PropTypes.func.isRequired,
+  onExporter: PropTypes.func.isRequired,
   onCloturer: PropTypes.func.isRequired,
   onRouvrir: PropTypes.func.isRequired,
 };
 
-export default function ListeRegistres({ annees, gestionnaire, onOuvrir, onCreer, onCloturer, onRouvrir }) {
+export default function ListeRegistres({ annees, gestionnaire, onOuvrir, onExporter, onCreer, onCloturer, onRouvrir }) {
   const [fenetre, setFenetre] = useState(false);
   const [comptes, setComptes] = useState({});
 
@@ -214,7 +252,7 @@ export default function ListeRegistres({ annees, gestionnaire, onOuvrir, onCreer
         <ul className="list-none p-0 m-0 border-y border-gray-200 dark:border-gray-700/70">
           {liste.map((a) => (
             <LigneRegistre key={a.annee} registre={a} comptes={comptes[a.annee]} gestionnaire={gestionnaire}
-              onOuvrir={onOuvrir} onCloturer={onCloturer} onRouvrir={onRouvrir} />
+              onOuvrir={onOuvrir} onExporter={onExporter} onCloturer={onCloturer} onRouvrir={onRouvrir} />
           ))}
         </ul>
       )}
@@ -238,6 +276,7 @@ ListeRegistres.propTypes = {
   annees: PropTypes.arrayOf(PropTypes.shape({ annee: PropTypes.number, statut: PropTypes.string, cloture_le: PropTypes.string })).isRequired,
   gestionnaire: PropTypes.bool,
   onOuvrir: PropTypes.func.isRequired,
+  onExporter: PropTypes.func.isRequired,
   onCreer: PropTypes.func.isRequired,
   onCloturer: PropTypes.func.isRequired,
   onRouvrir: PropTypes.func.isRequired,
