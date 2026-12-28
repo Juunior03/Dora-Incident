@@ -7,7 +7,11 @@ import { messageErreur } from './erreursBase';
 import { champParCode, codeColonne, codesColonnes, libelleColonne } from './libellesRegistre';
 import { chargerTout, filtrerParRecherche } from './donnees';
 import ChampRecherche from './ChampRecherche';
+import Champ from './ChampFormulaire';
+import { formulaireVide, versBase, versFormulaire } from './formulaire';
 import ListeRegistres from './ListeRegistres';
+import AnnuairePrestataires from './AnnuairePrestataires';
+import AjoutDepuisAnnuaire from './AjoutDepuisAnnuaire';
 import RapportAnomalies from './RapportAnomalies';
 import ExportAcpr from './ExportAcpr';
 import ImportExcel from './ImportExcel';
@@ -16,114 +20,6 @@ const RAPPORT = 'anomalies';
 const EXPORT = 'export';
 const IMPORT = 'import';
 
-const inputClasses = 'mt-1 p-2 rounded-lg border dark:border-gray-600 bg-white dark:bg-gray-800 w-full disabled:opacity-60';
-
-// Valeur stockée -> valeur de formulaire
-function versFormulaire(field, value) {
-  if (value === null || value === undefined) return '';
-  if (field.type === 'countries') return Array.isArray(value) ? value.join(', ') : '';
-  if (field.type === 'bool' || field.type === 'boolRequired') return value ? 'true' : 'false';
-  return String(value);
-}
-
-// Valeur de formulaire -> valeur stockée
-function versBase(field, raw) {
-  const value = typeof raw === 'string' ? raw.trim() : raw;
-  if (value === '' || value === undefined) return null;
-  switch (field.type) {
-    case 'number':
-      return Number(value);
-    case 'select':
-      return typeof field.options?.[0]?.value === 'number' ? Number(value) : value;
-    case 'bool':
-    case 'boolRequired':
-      return value === 'true';
-    case 'countries': {
-      const codes = value.split(/[\s,;]+/).filter(Boolean).map((c) => c.toUpperCase());
-      return codes.length ? codes : null;
-    }
-    default:
-      return field.upper ? value.toUpperCase() : value;
-  }
-}
-
-function formulaireVide(section) {
-  return Object.fromEntries(
-    section.fields.map((f) => [f.name, f.default === undefined ? '' : String(f.default)]),
-  );
-}
-
-function Champ({ field, value, onChange, disabled, fkOptions, aCorriger }) {
-  const id = `ri-${field.name}`;
-  // Champ à compléter ou corriger pour résoudre l'anomalie ouverte depuis le rapport
-  const classes = aCorriger ? `${inputClasses} border-red-500 dark:border-red-500 ring-2 ring-red-500/50` : inputClasses;
-  let control;
-  if (field.type === 'select' || field.type === 'fk' || field.type === 'bool' || field.type === 'boolRequired') {
-    let options = field.options || [];
-    if (field.type === 'fk') options = fkOptions || [];
-    if (field.type === 'bool' || field.type === 'boolRequired') {
-      options = [{ value: 'true', label: 'Oui' }, { value: 'false', label: 'Non' }];
-    }
-    const toutes = field.groups ? field.groups.flatMap((g) => g.options) : options;
-    // Valeur déjà enregistrée mais absente de la liste (ex. saisie libre antérieure) : on la garde visible
-    const horsListe = value !== '' && !toutes.some((o) => String(o.value) === value);
-    control = (
-      <select id={id} value={value} onChange={(e) => onChange(e.target.value)} className={classes} disabled={disabled}>
-        <option value="">{field.required ? 'Choisir…' : '—'}</option>
-        {horsListe && <option value={value}>{value} (valeur hors liste, à remplacer)</option>}
-        {field.groups
-          ? field.groups.map((g) => (
-            <optgroup key={g.label} label={g.label}>
-              {g.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-            </optgroup>
-          ))
-          : options.map((o) => (
-            <option key={String(o.value)} value={String(o.value)}>{o.label}</option>
-          ))}
-      </select>
-    );
-  } else if (field.type === 'textarea') {
-    control = (
-      <textarea id={id} value={value} onChange={(e) => onChange(e.target.value)} rows={2}
-        maxLength={field.maxLength} className={classes} disabled={disabled} />
-    );
-  } else {
-    const listId = field.suggestions ? `${id}-suggestions` : undefined;
-    control = (
-      <>
-        <input id={id} list={listId} value={value} onChange={(e) => onChange(e.target.value)}
-          type={field.type === 'date' ? 'date' : field.type === 'number' ? 'number' : 'text'}
-          step={field.type === 'number' ? 'any' : undefined}
-          className={classes} disabled={disabled} />
-        {field.suggestions && (
-          <datalist id={listId}>
-            {field.suggestions.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
-          </datalist>
-        )}
-      </>
-    );
-  }
-
-  return (
-    <div data-a-corriger={aCorriger || undefined}>
-      <label htmlFor={id} className={`text-sm font-medium ${aCorriger ? 'text-red-700 dark:text-red-300' : ''}`}>
-        {field.label}{field.required && <span className="text-red-600"> *</span>}
-        <span className="ml-2 text-xs opacity-50">{field.code}</span>
-      </label>
-      {control}
-      {field.help && <p className="text-xs opacity-60 mt-1">{field.help}</p>}
-    </div>
-  );
-}
-
-Champ.propTypes = {
-  field: PropTypes.object.isRequired,
-  value: PropTypes.string.isRequired,
-  onChange: PropTypes.func.isRequired,
-  disabled: PropTypes.bool,
-  fkOptions: PropTypes.array,
-  aCorriger: PropTypes.bool,
-};
 
 // Retrouve la ligne visée par une anomalie du rapport, ou prépare la ligne manquante.
 // Les références suivent le format de ri_anomalies() : « contrat / code prestataire / … / type ».
@@ -196,6 +92,8 @@ function EditeurSection({ annee, section, lectureSeule, onChangement, anomalie, 
   const [edition, setEdition] = useState(null); // { original: ligne|null, valeurs }
   const [enregistrement, setEnregistrement] = useState(false);
   const [recherche, setRecherche] = useState('');
+  const [ajoutAnnuaire, setAjoutAnnuaire] = useState(false);
+  const [info, setInfo] = useState('');
   // Lignes importées en attente pour ce tableau (ri_import_rejets) : elles n'y figurent pas encore
   const [enAttente, setEnAttente] = useState(0);
   const compterEnAttente = useCallback(async () => {
@@ -416,11 +314,34 @@ function EditeurSection({ annee, section, lectureSeule, onChangement, anomalie, 
           {section.intro && <p className="text-sm opacity-80 mt-1">{section.intro}</p>}
         </div>
         {peutAjouter && !edition && (
-          <button onClick={() => ouvrir(null)} className="px-4 py-2 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 transition-colors">
-            Ajouter
-          </button>
+          <span className="flex flex-wrap justify-end gap-2 shrink-0">
+            {section.key === 'prestataires' && (
+              <button onClick={() => setAjoutAnnuaire(true)} className="px-4 py-2 rounded-lg border border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 transition-colors">
+                Ajouter depuis l&apos;annuaire
+              </button>
+            )}
+            <button onClick={() => ouvrir(null)} className="px-4 py-2 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 transition-colors">
+              Ajouter
+            </button>
+          </span>
         )}
       </div>
+
+      {ajoutAnnuaire && (
+        <AjoutDepuisAnnuaire annee={annee} presents={lignes} onFermer={() => setAjoutAnnuaire(false)}
+          onAjoute={async (n) => {
+            setAjoutAnnuaire(false);
+            setInfo(`${n} prestataire${n > 1 ? 's' : ''} ajouté${n > 1 ? 's' : ''} depuis l'annuaire : complétez les dépenses annuelles, la monnaie et l'entreprise mère si nécessaire.`);
+            await charger();
+            onChangement();
+          }} />
+      )}
+      {info && (
+        <div className="mb-4 p-3 rounded-lg bg-green-50 dark:bg-green-900/30 text-green-800 dark:text-green-200 text-sm flex justify-between gap-3">
+          <span>{info}</span>
+          <button type="button" onClick={() => setInfo('')} aria-label="Fermer" className="opacity-60 hover:opacity-100">✕</button>
+        </div>
+      )}
 
       {!chargement && enAttente > 0 && !anomalie && (
         <div className="mb-4 p-3 rounded-lg bg-orange-50 dark:bg-orange-900/30 text-orange-900 dark:text-orange-100 text-sm flex flex-wrap items-center justify-between gap-3">
@@ -597,9 +518,11 @@ EditeurSection.propTypes = {
 
 // Barre de défilement visible pendant le défilement, masquée 3 s après le dernier mouvement
 // (affichée aussi 3 s à l'ouverture, pour signaler que la liste défile)
-// #registre -> liste ; #registre/<année>/<section> -> registre ouvert (#registre/<section> : liste)
+// #registre -> liste des registres ; #registre/annuaire -> annuaire des prestataires ;
+// #registre/<année>/<section> -> registre ouvert (#registre/<section> : liste)
 function lireAdresseRegistre() {
   const [segment, a, b] = (globalThis.location?.hash ?? '').replace(/^#\/?/, '').split('/');
+  if (segment === 'registre' && a === 'annuaire') return { annuaire: true };
   if (segment !== 'registre' || !/^\d{4}$/.test(a ?? '')) return {};
   const connues = [RAPPORT, EXPORT, IMPORT, ...SECTIONS.map((x) => x.key)];
   return { annee: Number(a), cle: connues.includes(b) ? b : null };
@@ -632,16 +555,18 @@ export default function RegistreInformation({ roleRegistre }) {
   const [active, setActive] = useState(adresse.cle ?? SECTIONS[0].key);
   const [annees, setAnnees] = useState(null); // null = chargement
   const [erreurAnnees, setErreurAnnees] = useState('');
-  const [annee, setAnnee] = useState(adresse.annee ?? null); // null = liste des registres
+  const [annee, setAnnee] = useState(adresse.annee ?? null); // null = liste des registres ou annuaire
+  const [vueListe, setVueListe] = useState(adresse.annuaire ? 'annuaire' : 'registres');
   useEffect(() => {
-    const cible = annee ? `#registre/${annee}/${active}` : '#registre';
+    const cible = annee ? `#registre/${annee}/${active}` : vueListe === 'annuaire' ? '#registre/annuaire' : '#registre';
     if (globalThis.location.hash !== cible) globalThis.history.replaceState(null, '', cible);
-  }, [annee, active]);
+  }, [annee, active, vueListe]);
   useEffect(() => {
     const suivre = () => {
-      const { annee: a, cle } = lireAdresseRegistre();
+      const { annee: a, cle, annuaire } = lireAdresseRegistre();
       setAnomalieCible(null);
       setAnnee(a ?? null);
+      setVueListe(annuaire ? 'annuaire' : 'registres');
       if (cle) setActive(cle);
     };
     globalThis.addEventListener('popstate', suivre);
@@ -655,7 +580,12 @@ export default function RegistreInformation({ roleRegistre }) {
   const retourListe = () => {
     globalThis.history.pushState(null, '', '#registre');
     setAnomalieCible(null);
+    setVueListe('registres');
     setAnnee(null);
+  };
+  const changerVueListe = (v) => {
+    globalThis.history.pushState(null, '', v === 'annuaire' ? '#registre/annuaire' : '#registre');
+    setVueListe(v);
   };
   const [compteurs, setCompteurs] = useState({});
   const [enAttente, setEnAttente] = useState({});
@@ -727,8 +657,27 @@ export default function RegistreInformation({ roleRegistre }) {
   if (erreurAnnees) return <div className="p-6 rounded-2xl bg-white/90 dark:bg-white/5 shadow text-sm">{erreurAnnees}</div>;
   if (!annee) {
     return (
-      <ListeRegistres annees={annees} gestionnaire={gestionnaire} onOuvrir={ouvrirRegistre}
-        onCreer={creerAnnee} onCloturer={cloturerAnnee} onRouvrir={rouvrirAnnee} />
+      <div>
+        <div role="tablist" aria-label="Registre d'information" className="flex gap-1 mb-4">
+          {[['registres', 'Registres'], ['annuaire', 'Annuaire des prestataires']].map(([v, libelle]) => (
+            <button key={v} type="button" role="tab" aria-selected={vueListe === v} onClick={() => changerVueListe(v)}
+              className={`px-4 py-2 rounded-lg text-sm transition-colors ${vueListe === v
+                ? 'bg-white dark:bg-white/10 shadow font-medium text-indigo-700 dark:text-indigo-300'
+                : 'opacity-70 hover:opacity-100 hover:bg-white/60 dark:hover:bg-white/5'}`}>
+              {libelle}
+            </button>
+          ))}
+        </div>
+        {vueListe === 'annuaire' ? (
+          <div className="p-6 rounded-2xl bg-white/90 dark:bg-white/5 shadow">
+            <h2 className="text-xl font-semibold mb-1">Annuaire des prestataires TIC</h2>
+            <AnnuairePrestataires gestionnaire={gestionnaire} />
+          </div>
+        ) : (
+          <ListeRegistres annees={annees} gestionnaire={gestionnaire} onOuvrir={ouvrirRegistre}
+            onCreer={creerAnnee} onCloturer={cloturerAnnee} onRouvrir={rouvrirAnnee} />
+        )}
+      </div>
     );
   }
 

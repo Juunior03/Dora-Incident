@@ -318,6 +318,11 @@ export const SECTIONS = [
 
 // Messages lisibles pour les contrôles de la base
 export const MESSAGES_CONTRAINTES = {
+  // Annuaire des prestataires (hors registre)
+  prestataires_annuaire_code_unique: "Ce prestataire est déjà dans l'annuaire (même code et même type de code).",
+  prestataires_annuaire_personne_morale: 'Une personne morale doit être identifiée par son LEI ou son EUID.',
+  prestataires_annuaire_lei: 'LEI invalide : 20 caractères et chiffres de contrôle corrects requis.',
+  prestataires_annuaire_code_supp: 'Le code supplémentaire et son type vont ensemble : renseignez les deux ou aucun.',
   ri_teneur_registre_lei_check: 'LEI invalide : 20 caractères et chiffres de contrôle corrects requis.',
   ri_entites_lei_check: 'LEI invalide : 20 caractères et chiffres de contrôle corrects requis.',
   ri_entites_lei_mere_directe_check: "LEI de l'entreprise mère invalide.",
@@ -344,3 +349,28 @@ export const MESSAGES_CONTRAINTES = {
   ri_evaluations_raison: 'La raison est obligatoire pour un prestataire non substituable ou très complexe à substituer.',
   ri_sous_traitance_rang_check: 'Un sous-traitant a un rang de 2 ou plus.',
 };
+
+// Annuaire des prestataires TIC (outil de travail, hors registre) : identité reprise des règles de
+// B_05.01, sans code de colonne EBA, et informations internes jamais transmises
+const IDENTITE_ANNUAIRE = ['code', 'type_code', 'code_supp', 'type_code_supp', 'raison_sociale', 'nom_latin', 'type_personne', 'pays_siege'];
+export const STATUTS_ANNUAIRE = [
+  { value: 'actif', label: 'Actif' },
+  { value: 'inactif', label: 'Inactif' },
+  { value: 'archive', label: 'Archivé' },
+];
+export const ANNUAIRE = {
+  key: 'annuaire',
+  table: 'prestataires_annuaire',
+  title: 'Annuaire des prestataires',
+  identite: SECTIONS.find((s) => s.key === 'prestataires').fields
+    .filter((f) => IDENTITE_ANNUAIRE.includes(f.name))
+    .map(({ code, ...f }) => f), // eslint-disable-line no-unused-vars
+  internes: [
+    { name: 'responsable_interne', label: 'Responsable interne', type: 'text' },
+    { name: 'contact_nom', label: 'Contact chez le prestataire', type: 'text' },
+    { name: 'contact_email', label: 'E-mail du contact', type: 'text' },
+    { name: 'statut', label: 'Statut', type: 'select', options: STATUTS_ANNUAIRE, required: true, default: 'actif' },
+    { name: 'commentaire', label: 'Commentaire', type: 'textarea' },
+  ],
+};
+ANNUAIRE.fields = [...ANNUAIRE.identite, ...ANNUAIRE.internes];

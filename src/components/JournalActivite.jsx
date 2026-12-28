@@ -23,7 +23,7 @@ const TYPES_RAPPORT = {
   'major_incident_reclassified_as_non-major': 'Reclassement en non majeur',
 };
 const TABLES_REGISTRE = Object.fromEntries([...SECTIONS.map((s) => [s.table, s.title]), ['ri_import_rejets', 'Lignes en attente'],
-  ['registre_annees', 'Années du registre']]);
+  ['registre_annees', 'Années du registre'], ['prestataires_annuaire', 'Annuaire des prestataires']]);
 const PERIODES = { 7: '7 derniers jours', 30: '30 derniers jours', 90: '90 derniers jours', 0: 'Tout l\'historique' };
 const PAR_PAGE = 50;
 

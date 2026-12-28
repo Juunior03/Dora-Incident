@@ -1,6 +1,6 @@
 // Lecture complète des tableaux du registre et recherche dans les listes affichées.
 import { supabase } from '../../supabaseClient';
-import { SECTIONS } from './registreConfig';
+import { ANNUAIRE, SECTIONS } from './registreConfig';
 
 // L'API renvoie au plus 1 000 lignes par requête : lecture par pages, triée sur la clé du tableau
 // pour que les pages ne se chevauchent pas
@@ -30,4 +30,17 @@ export function filtrerParRecherche(liste, recherche, textesDe) {
     const texte = normaliser(textesDe(element).join(' '));
     return mots.every((m) => texte.includes(m));
   });
+}
+
+// Lecture complète de l'annuaire (par pages de 1 000)
+export async function chargerAnnuaire() {
+  let lignes = [];
+  for (let debut = 0; ; debut += 1000) {
+    const { data, error } = await supabase.from(ANNUAIRE.table).select('*').order('id').range(debut, debut + 999);
+    if (error) return { data: null, error };
+    lignes = lignes.concat(data || []);
+    if (!data || data.length < 1000) {
+      return { data: lignes.sort((a, b) => a.nom_latin.localeCompare(b.nom_latin, 'fr')), error: null };
+    }
+  }
 }
