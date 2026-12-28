@@ -19,11 +19,11 @@ const GRAVITES = {
 };
 
 // Références lisibles : noms des prestataires, entités et fonctions à la place de leurs codes
-async function chargerNoms() {
+async function chargerNoms(annee) {
   const [p, e, f] = await Promise.all([
-    supabase.from('ri_prestataires').select('code, nom_latin'),
-    supabase.from('ri_entites').select('lei, nom'),
-    supabase.from('ri_fonctions').select('identifiant, nom'),
+    supabase.from('ri_prestataires').select('code, nom_latin').eq('annee', annee),
+    supabase.from('ri_entites').select('lei, nom').eq('annee', annee),
+    supabase.from('ri_fonctions').select('identifiant, nom').eq('annee', annee),
   ]);
   const noms = new Map();
   for (const x of e.data || []) noms.set(x.lei, x.nom);
@@ -64,7 +64,7 @@ function messageErreurRapport(error) {
   return messageTechnique(error);
 }
 
-export default function RapportAnomalies({ onNaviguer }) {
+export default function RapportAnomalies({ annee, onNaviguer }) {
   const [anomaliesBase, setAnomaliesBase] = useState([]);
   const [totauxBase, setTotauxBase] = useState({});
   const [anomaliesLei, setAnomaliesLei] = useState([]);
@@ -94,9 +94,9 @@ export default function RapportAnomalies({ onNaviguer }) {
     // Chacune renvoie ses 1 000 premières lignes et son nombre exact.
     const gravites = Object.keys(GRAVITES);
     const [resultats, attente, n] = await Promise.all([
-      Promise.all(gravites.map((g) => supabase.rpc('ri_anomalies', {}, { count: 'exact' }).eq('gravite', g).is('rejet_id', null))),
-      supabase.rpc('ri_anomalies', {}, { count: 'exact' }).not('rejet_id', 'is', null),
-      chargerNoms(),
+      Promise.all(gravites.map((g) => supabase.rpc('ri_anomalies', { p_annee: annee }, { count: 'exact' }).eq('gravite', g).is('rejet_id', null))),
+      supabase.rpc('ri_anomalies', { p_annee: annee }, { count: 'exact' }).not('rejet_id', 'is', null),
+      chargerNoms(annee),
     ]);
     setNoms(n);
     const echec = [...resultats, attente].find((r) => r.error);
@@ -115,7 +115,7 @@ export default function RapportAnomalies({ onNaviguer }) {
       const lues = [...resultats.flatMap((r) => r.data || []), ...(attente.data || [])];
       const total = resultats.reduce((t, r) => t + (r.count ?? 0), 0) + (attente.count ?? 0);
       const cles = [...new Set(lues.map(cleAnomalie))];
-      const precedentes = lireStockage(CLE_PRECEDENTE);
+      const precedentes = lireStockage(`${CLE_PRECEDENTE}-${annee}`);
       if (lues.length === total) {
         if (Array.isArray(precedentes)) {
           const avant = new Set(precedentes);
@@ -125,14 +125,14 @@ export default function RapportAnomalies({ onNaviguer }) {
             nouvelles: new Set(cles.filter((c) => !avant.has(c))),
           });
         } else setBilan(null);
-        ecrireStockage(CLE_PRECEDENTE, cles);
+        ecrireStockage(`${CLE_PRECEDENTE}-${annee}`, cles);
       } else {
         setBilan(null);
-        ecrireStockage(CLE_PRECEDENTE, null);
+        ecrireStockage(`${CLE_PRECEDENTE}-${annee}`, null);
       }
     }
     setChargement(false);
-  }, []);
+  }, [annee]);
 
   useEffect(() => {
     analyser();
@@ -142,7 +142,7 @@ export default function RapportAnomalies({ onNaviguer }) {
     setVue('registre');
     setGleif({ etat: 'encours' });
     try {
-      const refs = await collecterLei();
+      const refs = await collecterLei(annee);
       const trouves = await interrogerGleif(refs.map((r) => r.lei));
       const resultat = anomaliesGleif(refs, trouves);
       setAnomaliesLei(resultat);
@@ -230,7 +230,7 @@ export default function RapportAnomalies({ onNaviguer }) {
     <div>
       <div className="flex items-start justify-between gap-4 mb-4">
         <div>
-          <h3 className="text-xl font-semibold">Rapport d'anomalies</h3>
+          <h3 className="text-xl font-semibold">Rapport d'anomalies du registre {annee}</h3>
           <p className="text-sm opacity-80 mt-1">
             Contrôles du règlement 2024/2956 et des règles de validation de l'EBA qui portent sur
             plusieurs tableaux. Les contrôles de format sont déjà appliqués à la saisie.
@@ -381,5 +381,6 @@ export default function RapportAnomalies({ onNaviguer }) {
 }
 
 RapportAnomalies.propTypes = {
+  annee: PropTypes.number.isRequired,
   onNaviguer: PropTypes.func.isRequired,
 };

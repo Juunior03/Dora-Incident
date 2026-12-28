@@ -76,6 +76,18 @@ select * from (values
         and tgname in ('effacer_attente_si_vide', 'effacer_attente_si_vide_truncate'))::text || ' / 26', '26 / 26',
      (select count(*) from pg_trigger where not tgisinternal
         and tgname in ('effacer_attente_si_vide', 'effacer_attente_si_vide_truncate')) = 26),
+  ('Registre par année (colonne annee sur les 14 tableaux)',
+     (select count(*) from pg_attribute where attname = 'annee' and not attisdropped
+        and attrelid in (select oid from pg_class where relnamespace = 'public'::regnamespace and relname ~ '^ri_' and relkind = 'r'))::text || ' / 14', '14 / 14',
+     (select count(*) from pg_attribute where attname = 'annee' and not attisdropped
+        and attrelid in (select oid from pg_class where relnamespace = 'public'::regnamespace and relname ~ '^ri_' and relkind = 'r')) = 14),
+  ('Années clôturées en lecture seule (déclencheurs)',
+     (select count(*) from pg_trigger where not tgisinternal and tgname = 'controle_annee')::text || ' / 14', '14 / 14',
+     (select count(*) from pg_trigger where not tgisinternal and tgname = 'controle_annee') = 14),
+  ('info : années du registre',
+     coalesce((select string_agg(annee || ' (' || case statut when 'cloture' then 'clôturé' else 'ouvert' end || ')', ', ' order by annee)
+               from public.registre_annees), 'aucune'), '-',
+     true),
   ('info : comptes hors domaine @actionlogement.fr',
      coalesce((select string_agg(email, ', ') from public.users where lower(email) !~ '@actionlogement\.fr$'), 'aucun'), 'aucun (sinon à supprimer)',
      true),

@@ -17,7 +17,7 @@ const LIBELLES = {
   definitions: ['B_99.01', 'Définitions internes'],
 };
 
-export default function ImportExcel({ lectureSeule, onTermine, onOuvrirRapport }) {
+export default function ImportExcel({ annee, lectureSeule, onTermine, onOuvrirRapport }) {
   const [fichier, setFichier] = useState(null);
   const [analyse, setAnalyse] = useState(null);
   const [etat, setEtat] = useState('attente'); // attente | lecture | pret | import | fini
@@ -59,11 +59,11 @@ export default function ImportExcel({ lectureSeule, onTermine, onOuvrirRapport }
   const totalEnAttente = analyse ? Object.values(analyse.donnees).reduce((n, l) => n + enAttente(l), 0) : 0;
 
   const importer = async () => {
-    if (!globalThis.confirm(`Importer ${total} ligne(s) dans le registre ? Les lignes déjà présentes avec la même clé seront mises à jour.`)) return;
+    if (!globalThis.confirm(`Importer ${total} ligne(s) dans le registre ${annee} ? Les lignes déjà présentes avec la même clé seront mises à jour.`)) return;
     setEtat('import');
     setErreur('');
     try {
-      setRapport(await importerDonnees(analyse.donnees, setEtape));
+      setRapport(await importerDonnees(analyse.donnees, setEtape, annee));
       setEtat('fini');
       onTermine();
     } catch (err) {
@@ -79,7 +79,7 @@ export default function ImportExcel({ lectureSeule, onTermine, onOuvrirRapport }
 
   return (
     <div>
-      <h3 className="text-xl font-semibold">Importer un fichier Excel</h3>
+      <h3 className="text-xl font-semibold">Importer un fichier Excel dans le registre {annee}</h3>
       <p className="text-sm opacity-80 mt-1 mb-4">
         Reprend un registre tenu sous Excel : modèle d'illustration de l'EBA (onglets RT.01.01 à RT.99.01) ou modèle
         EBA (onglets B_01.01 à B_99.01), au format .xlsx. Les lignes existantes avec la même clé (LEI, référence de
@@ -87,7 +87,7 @@ export default function ImportExcel({ lectureSeule, onTermine, onOuvrirRapport }
       </p>
 
       {lectureSeule ? (
-        <p className="p-3 rounded-lg bg-blue-50 dark:bg-blue-900/20 text-sm">L'import est réservé aux gestionnaires du registre.</p>
+        <p className="p-3 rounded-lg bg-blue-50 dark:bg-blue-900/20 text-sm">L'import est réservé aux gestionnaires du registre, sur une année ouverte.</p>
       ) : (
         <div className="p-4 rounded-xl border dark:border-gray-700 bg-gray-50 dark:bg-gray-800/50">
           <label htmlFor="import-fichier" className="text-sm font-medium">Fichier Excel (.xlsx)</label>
@@ -205,6 +205,7 @@ export default function ImportExcel({ lectureSeule, onTermine, onOuvrirRapport }
 }
 
 ImportExcel.propTypes = {
+  annee: PropTypes.number.isRequired,
   lectureSeule: PropTypes.bool.isRequired,
   onTermine: PropTypes.func.isRequired,
   onOuvrirRapport: PropTypes.func.isRequired,

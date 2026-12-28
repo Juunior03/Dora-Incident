@@ -7,6 +7,7 @@ import { messageErreur } from './erreursBase';
 import { champParCode, codeColonne, codesColonnes, libelleColonne } from './libellesRegistre';
 import { chargerTout, filtrerParRecherche } from './donnees';
 import ChampRecherche from './ChampRecherche';
+import AnneesRegistre from './AnneesRegistre';
 import RapportAnomalies from './RapportAnomalies';
 import ExportAcpr from './ExportAcpr';
 import ImportExcel from './ImportExcel';
@@ -187,7 +188,7 @@ function cibleAnomalie(sectionKey, anomalie, lignes, fkOptions, section) {
   }
 }
 
-function EditeurSection({ section, lectureSeule, onChangement, anomalie, onRetourRapport }) {
+function EditeurSection({ annee, section, lectureSeule, onChangement, anomalie, onRetourRapport }) {
   const [lignes, setLignes] = useState([]);
   const [chargement, setChargement] = useState(true);
   const [erreur, setErreur] = useState('');
@@ -198,16 +199,17 @@ function EditeurSection({ section, lectureSeule, onChangement, anomalie, onRetou
   // Lignes importées en attente pour ce tableau (ri_import_rejets) : elles n'y figurent pas encore
   const [enAttente, setEnAttente] = useState(0);
   const compterEnAttente = useCallback(async () => {
-    const { count, error } = await supabase.from('ri_import_rejets').select('*', { count: 'exact', head: true }).eq('section', section.key);
+    const { count, error } = await supabase.from('ri_import_rejets').select('*', { count: 'exact', head: true })
+      .eq('annee', annee).eq('section', section.key);
     setEnAttente(error ? 0 : count ?? 0);
-  }, [section]);
+  }, [section, annee]);
 
   const champsFk = useMemo(() => section.fields.filter((f) => f.type === 'fk'), [section]);
 
   const charger = useCallback(async () => {
     setChargement(true);
     setErreur('');
-    const [{ data, error }] = await Promise.all([chargerTout(section.table), compterEnAttente()]);
+    const [{ data, error }] = await Promise.all([chargerTout(section.table, annee), compterEnAttente()]);
     if (error) {
       setErreur(messageErreur(error));
       setLignes([]);
@@ -217,12 +219,12 @@ function EditeurSection({ section, lectureSeule, onChangement, anomalie, onRetou
 
     const options = {};
     for (const f of champsFk) {
-      const res = await chargerTout(f.fk.table);
+      const res = await chargerTout(f.fk.table, annee);
       options[f.name] = (res.data || []).map((r) => ({ value: r[f.fk.value], label: f.fk.label(r), row: r }));
     }
     setFkOptions(options);
     setChargement(false);
-  }, [section, champsFk, compterEnAttente]);
+  }, [section, champsFk, compterEnAttente, annee]);
 
   useEffect(() => {
     setEdition(null);
@@ -275,7 +277,7 @@ function EditeurSection({ section, lectureSeule, onChangement, anomalie, onRetou
   const ecarterTousRejets = async () => {
     const texte = enAttente > 1 ? `les ${enAttente} lignes importées en attente` : 'la ligne importée en attente';
     if (!globalThis.confirm(`Écarter définitivement ${texte} pour « ${section.title} » ? Leurs valeurs ne seront pas reprises dans le registre ; il faudra les réimporter pour les récupérer.`)) return;
-    const { error } = await supabase.from('ri_import_rejets').delete().eq('section', section.key);
+    const { error } = await supabase.from('ri_import_rejets').delete().eq('annee', annee).eq('section', section.key);
     if (error) {
       setErreur(messageErreur(error));
       return;
@@ -326,10 +328,10 @@ function EditeurSection({ section, lectureSeule, onChangement, anomalie, onRetou
     setEnregistrement(true);
     let requete;
     if (edition.original) {
-      requete = supabase.from(section.table).update(payload);
+      requete = supabase.from(section.table).update(payload).eq('annee', annee);
       for (const col of section.pk) requete = requete.eq(col, edition.original[col]);
     } else {
-      requete = supabase.from(section.table).insert(payload);
+      requete = supabase.from(section.table).insert({ ...payload, annee });
     }
     const { error } = await requete;
     setEnregistrement(false);
@@ -352,7 +354,7 @@ function EditeurSection({ section, lectureSeule, onChangement, anomalie, onRetou
       ? `Supprimer cette ligne du registre ? C'est la dernière du tableau : ${enAttente > 1 ? `les ${enAttente} lignes importées en attente seront aussi écartées` : 'la ligne importée en attente sera aussi écartée'}.`
       : 'Supprimer cette ligne du registre ?';
     if (!globalThis.confirm(texte)) return;
-    let requete = supabase.from(section.table).delete();
+    let requete = supabase.from(section.table).delete().eq('annee', annee);
     for (const col of section.pk) requete = requete.eq(col, ligne[col]);
     const { error } = await requete;
     if (error) {
@@ -585,6 +587,7 @@ function EditeurSection({ section, lectureSeule, onChangement, anomalie, onRetou
 }
 
 EditeurSection.propTypes = {
+  annee: PropTypes.number.isRequired,
   section: PropTypes.object.isRequired,
   lectureSeule: PropTypes.bool.isRequired,
   onChangement: PropTypes.func.isRequired,
@@ -614,20 +617,73 @@ function useBarreDiscrete() {
 
 export default function RegistreInformation({ roleRegistre }) {
   const refPanneau = useBarreDiscrete();
-  // Section ouverte, conservée dans l'adresse (#registre/<section>) pour la retrouver après un rafraîchissement
+  // Année et section ouvertes, conservées dans l'adresse (#registre/<année>/<section>) pour les
+  // retrouver après un rafraîchissement (#registre/<section> reste accepté)
+  const adresse = useMemo(() => {
+    const [segment, a, b] = (globalThis.location?.hash ?? '').replace(/^#\/?/, '').split('/');
+    if (segment !== 'registre') return {};
+    return /^\d{4}$/.test(a ?? '') ? { annee: Number(a), cle: b } : { cle: a };
+  }, []);
   const [active, setActive] = useState(() => {
-    const [segment, cle] = (globalThis.location?.hash ?? '').replace(/^#\/?/, '').split('/');
     const connues = [RAPPORT, EXPORT, IMPORT, ...SECTIONS.map((x) => x.key)];
-    return segment === 'registre' && connues.includes(cle) ? cle : SECTIONS[0].key;
+    return connues.includes(adresse.cle) ? adresse.cle : SECTIONS[0].key;
   });
+  const [annees, setAnnees] = useState(null); // null = chargement
+  const [erreurAnnees, setErreurAnnees] = useState('');
+  const [annee, setAnnee] = useState(adresse.annee ?? null);
   useEffect(() => {
-    const cible = `#registre/${active}`;
+    if (!annee) return;
+    const cible = `#registre/${annee}/${active}`;
     if (globalThis.location.hash !== cible) globalThis.history.replaceState(null, '', cible);
-  }, [active]);
+  }, [annee, active]);
   const [compteurs, setCompteurs] = useState({});
   const [enAttente, setEnAttente] = useState({});
   const [anomalieCible, setAnomalieCible] = useState(null);
-  const lectureSeule = roleRegistre !== 'gestionnaire';
+  const courante = annees?.find((a) => a.annee === annee);
+  const cloture = courante?.statut === 'cloture';
+  const gestionnaire = roleRegistre === 'gestionnaire';
+  const lectureSeule = !gestionnaire || cloture;
+
+  // Années du registre ; à l'ouverture, l'année de l'adresse ou la plus récente année ouverte
+  const chargerAnnees = useCallback(async (choisir) => {
+    const { data, error } = await supabase.from('registre_annees').select('annee, statut, cloture_le').order('annee');
+    if (error) {
+      setErreurAnnees(['42P01', 'PGRST205'].includes(error.code) || /registre_annees/.test(error.message ?? '')
+        ? "Le registre par année n'est pas encore installé dans la base : la migration 20261013000000_registre_par_annee doit être appliquée."
+        : messageErreur(error));
+      setAnnees([]);
+      return;
+    }
+    setAnnees(data);
+    setAnnee((actuelle) => {
+      const voulue = choisir ?? actuelle;
+      if (data.some((a) => a.annee === voulue)) return voulue;
+      const ouvertes = data.filter((a) => a.statut === 'ouvert');
+      return (ouvertes.at(-1) ?? data.at(-1))?.annee ?? null;
+    });
+  }, []);
+  useEffect(() => {
+    chargerAnnees();
+  }, [chargerAnnees]);
+
+  const creerAnnee = async (nouvelle, depuis) => {
+    const { error } = await supabase.rpc('ri_creer_annee', { p_annee: nouvelle, p_depuis: depuis });
+    if (error) return messageErreur(error);
+    await chargerAnnees(nouvelle);
+    return null;
+  };
+  const cloturerAnnee = async () => {
+    if (!globalThis.confirm(`Clôturer le registre ${annee} ?\n\nIl passera en lecture seule : plus aucune modification, import ni correction ne sera possible. Il restera consultable, contrôlable et exportable. Un gestionnaire pourra le rouvrir si une correction est demandée.`)) return;
+    const { error } = await supabase.rpc('ri_cloturer_annee', { p_annee: annee });
+    if (error) globalThis.alert(messageErreur(error));
+    await chargerAnnees();
+  };
+  const rouvrirAnnee = async () => {
+    if (!globalThis.confirm(`Rouvrir le registre ${annee} ? Il redeviendra modifiable.`)) return;
+    const { error } = await supabase.rpc('ri_rouvrir_annee', { p_annee: annee });
+    if (error) globalThis.alert(messageErreur(error));
+    await chargerAnnees();
+  };
 
   const ouvrirSection = (cle, anomalie = null) => {
     setAnomalieCible(anomalie);
@@ -635,19 +691,30 @@ export default function RegistreInformation({ roleRegistre }) {
   };
 
   const chargerCompteurs = useCallback(async () => {
+    if (!annee) return;
     const [resultats, attente] = await Promise.all([
-      Promise.all(SECTIONS.map((s) => supabase.from(s.table).select('*', { count: 'exact', head: true }))),
-      Promise.all(SECTIONS.map((s) => supabase.from('ri_import_rejets').select('*', { count: 'exact', head: true }).eq('section', s.key))),
+      Promise.all(SECTIONS.map((s) => supabase.from(s.table).select('*', { count: 'exact', head: true }).eq('annee', annee))),
+      Promise.all(SECTIONS.map((s) => supabase.from('ri_import_rejets').select('*', { count: 'exact', head: true })
+        .eq('annee', annee).eq('section', s.key))),
     ]);
     setCompteurs(Object.fromEntries(SECTIONS.map((s, i) => [s.key, resultats[i].count ?? null])));
     setEnAttente(Object.fromEntries(SECTIONS.map((s, i) => [s.key, attente[i].error ? 0 : attente[i].count ?? 0])));
-  }, []);
+  }, [annee]);
 
   useEffect(() => {
     chargerCompteurs();
   }, [chargerCompteurs]);
 
   const section = SECTIONS.find((s) => s.key === active);
+
+  if (annees === null) return <p className="p-6 text-sm opacity-70">Chargement du registre…</p>;
+  if (erreurAnnees || !annee) {
+    return (
+      <div className="p-6 rounded-2xl bg-white/90 dark:bg-white/5 shadow text-sm">
+        {erreurAnnees || "Aucune année de registre n'existe encore."}
+      </div>
+    );
+  }
 
   return (
     <div className="grid grid-cols-12 gap-6">
@@ -656,6 +723,8 @@ export default function RegistreInformation({ roleRegistre }) {
         <div ref={refPanneau} className="defilement-discret p-4 rounded-2xl bg-white/80 dark:bg-white/5 shadow sticky top-[calc(var(--entete)+1.5rem)] max-h-[calc(100vh_-_var(--entete)_-_6.5rem)] overflow-y-auto overscroll-contain">
           <h3 className="font-medium mb-1">Registre d'information</h3>
           <p className="text-xs opacity-60 mb-4">Règlement d'exécution (UE) 2024/2956</p>
+          <AnneesRegistre annees={annees} annee={annee} onChoisir={(a) => { setAnomalieCible(null); setAnnee(a); }}
+            gestionnaire={gestionnaire} onCreer={creerAnnee} onCloturer={cloturerAnnee} onRouvrir={rouvrirAnnee} />
           <button
             type="button"
             onClick={() => ouvrirSection(RAPPORT)}
@@ -713,21 +782,30 @@ export default function RegistreInformation({ roleRegistre }) {
           </ul>
           {lectureSeule && (
             <p className="mt-4 p-3 bg-blue-50 dark:bg-blue-900/20 rounded-lg text-xs">
-              Consultation seule : la saisie du registre est réservée aux gestionnaires du registre.
+              {cloture
+                ? `Registre ${annee} clôturé : consultation seule.${gestionnaire ? ` Rouvrez-le pour le modifier.` : ''}`
+                : 'Consultation seule : la saisie du registre est réservée aux gestionnaires du registre.'}
             </p>
           )}
         </div>
       </aside>
 
       <section className="col-span-9 p-6 rounded-2xl bg-white/90 dark:bg-white/5 shadow">
-        {active === RAPPORT && <RapportAnomalies onNaviguer={ouvrirSection} />}
-        {active === EXPORT && <ExportAcpr onOuvrirRapport={() => ouvrirSection(RAPPORT)} />}
+        {cloture && (
+          <div className="mb-4 p-3 rounded-lg bg-gray-100 dark:bg-gray-800 text-sm">
+            Registre {annee} clôturé{courante.cloture_le ? ` le ${new Date(courante.cloture_le).toLocaleDateString('fr-FR')}` : ''} :
+            il est consultable, contrôlable et exportable, mais ne peut plus être modifié.
+          </div>
+        )}
+        {active === RAPPORT && <RapportAnomalies key={annee} annee={annee} onNaviguer={ouvrirSection} />}
+        {active === EXPORT && <ExportAcpr key={annee} annee={annee} onOuvrirRapport={() => ouvrirSection(RAPPORT)} />}
         {active === IMPORT && (
-          <ImportExcel lectureSeule={lectureSeule} onTermine={chargerCompteurs} onOuvrirRapport={() => ouvrirSection(RAPPORT)} />
+          <ImportExcel key={annee} annee={annee} lectureSeule={lectureSeule} onTermine={chargerCompteurs} onOuvrirRapport={() => ouvrirSection(RAPPORT)} />
         )}
         {![RAPPORT, EXPORT, IMPORT].includes(active) && (
           <EditeurSection
-            key={`${section.key}|${anomalieCible?.reference ?? ''}|${anomalieCible?.message ?? ''}`}
+            key={`${annee}|${section.key}|${anomalieCible?.reference ?? ''}|${anomalieCible?.message ?? ''}`}
+            annee={annee}
             section={section}
             lectureSeule={lectureSeule}
             onChangement={chargerCompteurs}

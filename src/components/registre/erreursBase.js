@@ -10,7 +10,11 @@ const titreTable = (table) => sectionParTable(table)?.title;
 // « Key (reference_contrat, lei_entite)=(CTR-1, 9695…) … » -> { colonnes, valeurs }
 function cleDuDetail(texte) {
   const m = /Key \(([^)]+)\)=\((.*)\)/.exec(texte);
-  return m ? { colonnes: m[1].split(/,\s*/), valeurs: m[2] } : null;
+  if (!m) return null;
+  const colonnes = m[1].split(/,\s*/);
+  // L'année du registre fait partie des clés : elle n'est pas répétée dans les messages
+  if (colonnes[0] === 'annee') return { colonnes: colonnes.slice(1), valeurs: m[2].replace(/^\d{4},\s*/, '') };
+  return { colonnes, valeurs: m[2] };
 }
 
 export function messageErreur(error) {
@@ -19,6 +23,8 @@ export function messageErreur(error) {
   if (error.code === '42P01' || error.code === 'PGRST205' || /could not find the table/i.test(texte)) {
     return "Le registre n'est pas encore installé dans la base : appliquez la migration 20260930000000_registre_information.sql.";
   }
+  // Refus explicites de la base (année clôturée, action réservée au gestionnaire…) : affichés tels quels
+  if (error.code === 'P0001' || (error.code === '42501' && /^Seul /.test(error.message || ''))) return error.message;
   const contrainte = /constraint "([^"]+)"/.exec(texte)?.[1];
   if (contrainte && MESSAGES_CONTRAINTES[contrainte]) {
     return MESSAGES_CONTRAINTES[contrainte];

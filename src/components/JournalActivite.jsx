@@ -13,6 +13,8 @@ const ACTIONS = {
   commentaire: ['Commentaire', 'bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300'],
   ajout: ['Ajout', 'bg-indigo-50 text-indigo-800 dark:bg-indigo-900/40 dark:text-indigo-200'],
   suppression: ['Suppression', 'bg-red-50 text-red-700 dark:bg-red-900/30 dark:text-red-300'],
+  cloture: ['Clôture', 'bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-100'],
+  reouverture: ['Réouverture', 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'],
 };
 const TYPES_RAPPORT = {
   initial_notification: 'Notification initiale',
@@ -20,7 +22,8 @@ const TYPES_RAPPORT = {
   final_report: 'Rapport final',
   'major_incident_reclassified_as_non-major': 'Reclassement en non majeur',
 };
-const TABLES_REGISTRE = Object.fromEntries([...SECTIONS.map((s) => [s.table, s.title]), ['ri_import_rejets', 'Lignes en attente']]);
+const TABLES_REGISTRE = Object.fromEntries([...SECTIONS.map((s) => [s.table, s.title]), ['ri_import_rejets', 'Lignes en attente'],
+  ['registre_annees', 'Années du registre']]);
 const PERIODES = { 7: '7 derniers jours', 30: '30 derniers jours', 90: '90 derniers jours', 0: 'Tout l\'historique' };
 const PAR_PAGE = 50;
 
@@ -30,8 +33,13 @@ function objetDe(e) {
 }
 function detailDe(e) {
   if (e.partie === 'registre') {
+    // Années du registre : création, clôture, réouverture (detail = « Registre 2026 »)
+    if (e.objet === 'registre_annees') {
+      return `${e.detail ?? ''} ${{ creation: 'créé', cloture: 'clôturé', reouverture: 'rouvert' }[e.action] ?? ''}`.trim();
+    }
     const verbe = { ajout: 'ajoutée', modification: 'modifiée', suppression: 'supprimée' }[e.action] ?? '';
-    return `${pluriel(e.nb_lignes ?? 0, 'ligne')} ${verbe}${(e.nb_lignes ?? 0) > 1 ? 's' : ''}`;
+    const lignes = `${pluriel(e.nb_lignes ?? 0, 'ligne')} ${verbe}${(e.nb_lignes ?? 0) > 1 ? 's' : ''}`;
+    return e.detail ? `${lignes} · ${e.detail}` : lignes;
   }
   const type = TYPES_RAPPORT[e.type_rapport] ?? e.type_rapport ?? '';
   if (e.action === 'commentaire') return `${type} — « ${e.detail ?? ''} »`;
