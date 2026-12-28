@@ -6,7 +6,6 @@ import PropTypes from 'prop-types';
 import { supabase } from '../../supabaseClient';
 import { chargerToutesAnomalies, compterGroupes, regrouperAnomalies } from './regroupementAnomalies';
 
-const bouton = 'px-3 py-1.5 rounded-lg text-xs font-medium transition-colors disabled:opacity-50';
 const date = (v) => (v ? new Date(v).toLocaleDateString('fr-FR') : '');
 const nombre = (n) => n.toLocaleString('fr-FR');
 
@@ -85,14 +84,123 @@ FenetreNouvelleAnnee.propTypes = {
 
 // Anomalies du registre (hors lignes en attente), une par ligne du registre, et lignes en attente d'une année
 async function compter(annee) {
-  const [anomalies, attente] = await Promise.all([
+  const nombreDe = (table) => supabase.from(table).select('*', { count: 'exact', head: true }).eq('annee', annee);
+  const [anomalies, attente, contrats, prestataires] = await Promise.all([
     chargerToutesAnomalies(annee),
-    supabase.from('ri_import_rejets').select('*', { count: 'exact', head: true }).eq('annee', annee),
+    nombreDe('ri_import_rejets'),
+    nombreDe('ri_contrats'),
+    nombreDe('ri_prestataires'),
   ]);
   if (anomalies.error) return { erreur: true };
   const groupes = regrouperAnomalies(anomalies.data);
-  return { total: groupes.length, bloquantes: compterGroupes(groupes).bloquant, attente: attente.count ?? 0 };
+  return {
+    total: groupes.length,
+    bloquantes: compterGroupes(groupes).bloquant,
+    attente: attente.count ?? 0,
+    contrats: contrats.count ?? null,
+    prestataires: prestataires.count ?? null,
+  };
 }
+
+// Indicateur chiffré d'une carte : valeur, libellé, couleur selon l'état
+function Indicateur({ valeur, libelle, ton = 'neutre' }) {
+  const couleurs = {
+    rouge: 'text-red-700 dark:text-red-300',
+    orange: 'text-orange-700 dark:text-orange-300',
+    neutre: '',
+    attenue: 'opacity-40',
+  };
+  return (
+    <div className="px-4 py-3">
+      <p className={`text-2xl font-semibold tabular-nums leading-tight ${couleurs[ton]}`}>{valeur}</p>
+      <p className="text-xs opacity-60 mt-0.5">{libelle}</p>
+    </div>
+  );
+}
+
+Indicateur.propTypes = {
+  valeur: PropTypes.node.isRequired,
+  libelle: PropTypes.string.isRequired,
+  ton: PropTypes.oneOf(['rouge', 'orange', 'neutre', 'attenue']),
+};
+
+function CarteRegistre({ registre: a, comptes: c, gestionnaire, onOuvrir, onCloturer, onRouvrir }) {
+  const cloture = a.statut === 'cloture';
+  const vide = c && !c.erreur && c.contrats === 0;
+  const pret = c && !c.erreur && !vide && c.bloquantes === 0 && c.attente === 0;
+  const valeur = (n) => (c ? (c.erreur || n === null || n === undefined ? '—' : nombre(n)) : '…');
+  const autres = c && !c.erreur ? c.total - c.bloquantes : null;
+  return (
+    <li className="rounded-xl border dark:border-gray-700 bg-white dark:bg-gray-900/40 shadow-sm hover:shadow-md hover:border-indigo-200 dark:hover:border-indigo-800 transition">
+      {/* En-tête : année, nom, statut, ouverture */}
+      <div className="flex flex-wrap items-center gap-4 px-5 pt-5 pb-4">
+        <span className={`w-14 h-14 shrink-0 rounded-xl flex items-center justify-center text-lg font-semibold ${cloture
+          ? 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300'
+          : 'bg-indigo-50 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-200'}`}>
+          {a.annee}
+        </span>
+        <div className="flex-1 min-w-[12rem]">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-base font-semibold">Registre d&apos;information {a.annee}</h3>
+            <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs ${cloture
+              ? 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-200'
+              : 'bg-green-50 text-green-800 dark:bg-green-900/40 dark:text-green-200'}`}>
+              <span className={`w-1.5 h-1.5 rounded-full ${cloture ? 'bg-gray-400' : 'bg-green-500'}`} />
+              {cloture ? `Clôturé${a.cloture_le ? ` le ${date(a.cloture_le)}` : ''}` : 'Ouvert'}
+            </span>
+          </div>
+          <p className="text-xs opacity-60 mt-0.5">Situation au 31/12/{a.annee}{cloture ? ' · consultation seule' : ''}</p>
+        </div>
+        <button type="button" onClick={() => onOuvrir(a.annee)}
+          className="px-4 py-2 rounded-lg text-sm font-medium bg-indigo-600 text-white hover:bg-indigo-700 transition-colors">
+          Ouvrir le registre →
+        </button>
+      </div>
+
+      {/* Indicateurs */}
+      <div className="mx-5 grid grid-cols-2 sm:grid-cols-5 divide-x dark:divide-gray-700 rounded-lg bg-gray-50 dark:bg-gray-800/60">
+        <Indicateur valeur={valeur(c?.bloquantes)} libelle="Anomalies bloquantes" ton={c?.bloquantes > 0 ? 'rouge' : c ? 'neutre' : 'attenue'} />
+        <Indicateur valeur={valeur(autres)} libelle="Autres anomalies" ton={c ? 'neutre' : 'attenue'} />
+        <Indicateur valeur={valeur(c?.attente)} libelle="Lignes en attente d’import" ton={c?.attente > 0 ? 'orange' : c ? 'neutre' : 'attenue'} />
+        <Indicateur valeur={valeur(c?.contrats)} libelle="Contrats" ton={c ? 'neutre' : 'attenue'} />
+        <Indicateur valeur={valeur(c?.prestataires)} libelle="Prestataires TIC" ton={c ? 'neutre' : 'attenue'} />
+      </div>
+
+      {/* Pied : état de l'export, action secondaire */}
+      <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+        <p className="text-sm">
+          {!c && <span className="opacity-50">Analyse du registre…</span>}
+          {c?.erreur && <span className="opacity-60">Anomalies non disponibles</span>}
+          {vide && c.bloquantes === 0 && c.attente === 0 && <span className="opacity-60">Registre vide : aucun contrat déclaré</span>}
+          {pret && <span className="text-green-700 dark:text-green-300">✓ Prêt pour l&apos;export ACPR</span>}
+          {c && !c.erreur && (c.bloquantes > 0 || c.attente > 0) && (
+            <span className="text-red-700 dark:text-red-300">
+              Pas encore prêt pour l&apos;export : {[
+                c.bloquantes > 0 && `${nombre(c.bloquantes)} anomalie${c.bloquantes > 1 ? 's' : ''} bloquante${c.bloquantes > 1 ? 's' : ''}`,
+                c.attente > 0 && `${nombre(c.attente)} ligne${c.attente > 1 ? 's' : ''} en attente d’import`,
+              ].filter(Boolean).join(' et ')} à traiter
+            </span>
+          )}
+        </p>
+        {gestionnaire && (
+          <button type="button" onClick={() => (cloture ? onRouvrir(a.annee) : onCloturer(a.annee))}
+            className="px-3 py-1.5 rounded-lg text-xs text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors">
+            {cloture ? 'Rouvrir le registre' : 'Clôturer le registre'}
+          </button>
+        )}
+      </div>
+    </li>
+  );
+}
+
+CarteRegistre.propTypes = {
+  registre: PropTypes.shape({ annee: PropTypes.number, statut: PropTypes.string, cloture_le: PropTypes.string }).isRequired,
+  comptes: PropTypes.object,
+  gestionnaire: PropTypes.bool,
+  onOuvrir: PropTypes.func.isRequired,
+  onCloturer: PropTypes.func.isRequired,
+  onRouvrir: PropTypes.func.isRequired,
+};
 
 export default function ListeRegistres({ annees, gestionnaire, onOuvrir, onCreer, onCloturer, onRouvrir }) {
   const [fenetre, setFenetre] = useState(false);
@@ -121,7 +229,7 @@ export default function ListeRegistres({ annees, gestionnaire, onOuvrir, onCreer
         </div>
         {gestionnaire && (
           <button type="button" onClick={() => setFenetre(true)}
-            className="px-4 py-2 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 transition-colors">
+            className="px-4 py-2 rounded-lg text-sm font-medium border border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 transition-colors">
             + Nouveau registre
           </button>
         )}
@@ -132,50 +240,11 @@ export default function ListeRegistres({ annees, gestionnaire, onOuvrir, onCreer
           Aucun registre pour le moment.{gestionnaire ? ' Créez le premier avec « Nouveau registre ».' : ''}
         </p>
       ) : (
-        <ul className="list-none p-0 m-0 divide-y dark:divide-gray-700 rounded-xl border dark:border-gray-700 overflow-hidden">
-          {liste.map((a) => {
-            const cloture = a.statut === 'cloture';
-            const c = comptes[a.annee];
-            return (
-              <li key={a.annee} className="flex flex-wrap items-center gap-4 px-5 py-4 hover:bg-indigo-50/60 dark:hover:bg-indigo-900/20 transition-colors">
-                <button type="button" onClick={() => onOuvrir(a.annee)} className="flex-1 min-w-[16rem] flex flex-wrap items-center gap-x-8 gap-y-2 text-left">
-                  <span className="min-w-[12rem]">
-                    <span className="block text-base font-semibold">Registre {a.annee}</span>
-                    <span className="block text-xs opacity-60">Situation au 31/12/{a.annee}</span>
-                  </span>
-                  <span className={`px-2.5 py-0.5 rounded-full text-xs whitespace-nowrap ${cloture
-                    ? 'bg-gray-200 text-gray-700 dark:bg-gray-700 dark:text-gray-200'
-                    : 'bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-200'}`}>
-                    {cloture ? `Clôturé${a.cloture_le ? ` le ${date(a.cloture_le)}` : ''}` : 'Ouvert'}
-                  </span>
-                  <span className="text-sm min-w-[14rem]">
-                    {!c && <span className="opacity-50">Comptage des anomalies…</span>}
-                    {c?.erreur && <span className="opacity-60">Anomalies non disponibles</span>}
-                    {c && !c.erreur && (
-                      <>
-                        <span className="block">
-                          {c.total === 0 ? 'Aucune anomalie' : `${nombre(c.total)} anomalie${c.total > 1 ? 's' : ''}`}
-                          {c.bloquantes > 0
-                            ? <span className="text-red-700 dark:text-red-300 font-medium"> dont {nombre(c.bloquantes)} bloquante{c.bloquantes > 1 ? 's' : ''}</span>
-                            : c.total > 0 && <span className="opacity-70">, aucune bloquante</span>}
-                        </span>
-                        <span className={`block text-xs ${c.attente > 0 ? 'text-orange-700 dark:text-orange-300' : 'opacity-60'}`}>
-                          {c.attente === 0 ? 'Aucune ligne en attente d’import' : `${nombre(c.attente)} ligne${c.attente > 1 ? 's' : ''} en attente d’import`}
-                        </span>
-                      </>
-                    )}
-                  </span>
-                </button>
-                {gestionnaire && (
-                  <button type="button" onClick={() => (cloture ? onRouvrir(a.annee) : onCloturer(a.annee))}
-                    className={`${bouton} bg-white dark:bg-gray-700 border dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-600`}>
-                    {cloture ? 'Rouvrir' : 'Clôturer'}
-                  </button>
-                )}
-                <span aria-hidden="true" className="opacity-40">›</span>
-              </li>
-            );
-          })}
+        <ul className="list-none p-0 m-0 space-y-4">
+          {liste.map((a) => (
+            <CarteRegistre key={a.annee} registre={a} comptes={comptes[a.annee]} gestionnaire={gestionnaire}
+              onOuvrir={onOuvrir} onCloturer={onCloturer} onRouvrir={onRouvrir} />
+          ))}
         </ul>
       )}
 
