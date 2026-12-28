@@ -116,6 +116,18 @@ function EditeurSection({ annee, section, lectureSeule, onChangement, anomalie, 
   }, [section, annee]);
 
   const champsFk = useMemo(() => section.fields.filter((f) => f.type === 'fk'), [section]);
+  // Champs proposés par défaut avec l'entité qui tient le registre (registre individuel)
+  const [leiTeneur, setLeiTeneur] = useState(null);
+  const avecDefautTeneur = section.fields.some((f) => f.defautTeneur);
+  // Formulaire d'une nouvelle ligne : valeurs par défaut, dont l'entité qui tient le registre si elle
+  // figure parmi les entités du périmètre (sinon le champ reste à choisir)
+  const nouvelleLigne = () => {
+    const valeurs = formulaireVide(section);
+    for (const f of section.fields.filter((x) => x.defautTeneur)) {
+      if (leiTeneur && (fkOptions[f.name] || []).some((o) => o.value === leiTeneur)) valeurs[f.name] = leiTeneur;
+    }
+    return valeurs;
+  };
 
   const charger = useCallback(async () => {
     setChargement(true);
@@ -136,8 +148,12 @@ function EditeurSection({ annee, section, lectureSeule, onChangement, anomalie, 
       options[f.name] = (res.data || []).map((r) => ({ value: r[f.fk.value], label: f.fk.label(r), row: r }));
     }
     setFkOptions(options);
+    if (avecDefautTeneur) {
+      const { data: teneur } = await supabase.from('ri_teneur_registre').select('lei').eq('annee', annee).maybeSingle();
+      setLeiTeneur(teneur?.lei ?? null);
+    }
     setChargement(false);
-  }, [section, champsFk, compterEnAttente, annee, avecRoles]);
+  }, [section, champsFk, compterEnAttente, annee, avecRoles, avecDefautTeneur]);
 
   useEffect(() => {
     setEdition(null);
@@ -204,7 +220,7 @@ function EditeurSection({ annee, section, lectureSeule, onChangement, anomalie, 
 
   const ouvrirLigneManquante = () => {
     setErreur('');
-    const valeurs = formulaireVide(section);
+    const valeurs = nouvelleLigne();
     for (const [cle, valeur] of Object.entries(cible.prefill || {})) {
       if (valeur !== undefined && valeur !== null) valeurs[cle] = String(valeur);
     }
@@ -229,7 +245,7 @@ function EditeurSection({ annee, section, lectureSeule, onChangement, anomalie, 
       original: ligne,
       valeurs: ligne
         ? Object.fromEntries(section.fields.map((f) => [f.name, versFormulaire(f, ligne[f.name])]))
-        : formulaireVide(section),
+        : nouvelleLigne(),
     });
   };
 
