@@ -7,6 +7,7 @@ import { anomaliesGleif, collecterLei, interrogerGleif } from './gleif';
 import { messageTechnique } from '../../utils/messageTechnique';
 import { codeColonne, libelleColonne } from './libellesRegistre';
 import { filtrerParRecherche } from './donnees';
+import { chargerToutesAnomalies, compterGroupes, regrouperAnomalies } from './regroupementAnomalies';
 import ChampRecherche from './ChampRecherche';
 
 const GRAVITES = {
@@ -32,18 +33,14 @@ async function chargerNoms(annee) {
   return noms;
 }
 const referenceLisible = (ref, noms) => (ref ? ref.split(' / ').map((part) => noms.get(part) ?? part).join(' · ') : '—');
-const ORDRE = { bloquant: 1, avertissement: 2, information: 3 };
-// L'API renvoie au plus 1 000 lignes par requête : le nombre exact de chaque gravité est demandé à la base
-const LIMITE_API = 1000;
 const nombre = (n) => n.toLocaleString('fr-FR');
 const pluriel = (n, mot, motPluriel = `${mot}s`) => `${nombre(n)} ${n > 1 ? motPluriel : mot}`;
 
-// Bilan entre deux analyses : clé stable d'une anomalie (le message peut changer quand on la corrige
-// en partie, par exemple quand une information sur trois a été complétée)
-const cleAnomalie = (a) => [
-  a.gravite, a.modele, a.rejet_id ? `attente:${a.rejet_id}` : (a.colonne?.includes(',') ? 'plusieurs' : a.colonne ?? ''), a.reference ?? '',
-].join('|');
-const CLE_PRECEDENTE = 'dora-anomalies-precedentes';
+// Bilan entre deux analyses : clé stable d'une ligne à corriger (sa gravité et l'objet visé ; le détail
+// peut changer quand on la corrige en partie) et d'une ligne en attente d'import
+const cleGroupe = (g) => `${g.gravite}|${g.cle}`;
+const cleAttente = (a) => `attente|${a.rejet_id}`;
+const CLE_PRECEDENTE = 'dora-anomalies-lignes-precedentes';
 function lireStockage(cle) {
   try { return JSON.parse(sessionStorage.getItem(cle) ?? 'null'); } catch { return null; }
 }
@@ -66,7 +63,6 @@ function messageErreurRapport(error) {
 
 export default function RapportAnomalies({ annee, onNaviguer }) {
   const [anomaliesBase, setAnomaliesBase] = useState([]);
-  const [totauxBase, setTotauxBase] = useState({});
   const [anomaliesLei, setAnomaliesLei] = useState([]);
   const [chargement, setChargement] = useState(true);
   const [erreur, setErreur] = useState('');
@@ -83,53 +79,39 @@ export default function RapportAnomalies({ annee, onNaviguer }) {
     try { sessionStorage.setItem('dora-anomalies-vue', v); } catch { /* stockage indisponible */ }
   };
   const [enAttente, setEnAttente] = useState([]);
-  const [totalEnAttente, setTotalEnAttente] = useState(0);
   const [bilan, setBilan] = useState(null);
   const [recherche, setRecherche] = useState(''); // { corrigees, nouvelles: Set } depuis l'analyse précédente
 
   const analyser = useCallback(async () => {
     setChargement(true);
     setErreur('');
-    // Registre : une requête par gravité ; lignes en attente (rejet_id renseigné) : une requête à part.
-    // Chacune renvoie ses 1 000 premières lignes et son nombre exact.
-    const gravites = Object.keys(GRAVITES);
-    const [resultats, attente, n] = await Promise.all([
-      Promise.all(gravites.map((g) => supabase.rpc('ri_anomalies', { p_annee: annee }, { count: 'exact' }).eq('gravite', g).is('rejet_id', null))),
-      supabase.rpc('ri_anomalies', { p_annee: annee }, { count: 'exact' }).not('rejet_id', 'is', null),
+    // Toutes les anomalies du registre, et à part les lignes en attente d'import (rejet_id renseigné)
+    const [registre, attente, n] = await Promise.all([
+      chargerToutesAnomalies(annee),
+      chargerToutesAnomalies(annee, { attente: true }),
       chargerNoms(annee),
     ]);
     setNoms(n);
-    const echec = [...resultats, attente].find((r) => r.error);
+    const echec = [registre, attente].find((r) => r.error);
     if (echec) {
       setErreur(messageErreurRapport(echec.error));
       setAnomaliesBase([]);
-      setTotauxBase({});
       setEnAttente([]);
-      setTotalEnAttente(0);
     } else {
-      setAnomaliesBase(resultats.flatMap((r) => r.data || []));
-      setTotauxBase(Object.fromEntries(gravites.map((g, i) => [g, resultats[i].count ?? (resultats[i].data || []).length])));
-      setEnAttente(attente.data || []);
-      setTotalEnAttente(attente.count ?? (attente.data || []).length);
-      // Bilan par rapport à l'analyse précédente de la session, seulement si toutes les anomalies ont été lues
-      const lues = [...resultats.flatMap((r) => r.data || []), ...(attente.data || [])];
-      const total = resultats.reduce((t, r) => t + (r.count ?? 0), 0) + (attente.count ?? 0);
-      const cles = [...new Set(lues.map(cleAnomalie))];
+      setAnomaliesBase(registre.data);
+      setEnAttente(attente.data);
+      // Bilan par rapport à l'analyse précédente de la session, en lignes à corriger
+      const cles = [...regrouperAnomalies(registre.data).map(cleGroupe), ...attente.data.map(cleAttente)];
       const precedentes = lireStockage(`${CLE_PRECEDENTE}-${annee}`);
-      if (lues.length === total) {
-        if (Array.isArray(precedentes)) {
-          const avant = new Set(precedentes);
-          const maintenant = new Set(cles);
-          setBilan({
-            corrigees: precedentes.filter((c) => !maintenant.has(c)).length,
-            nouvelles: new Set(cles.filter((c) => !avant.has(c))),
-          });
-        } else setBilan(null);
-        ecrireStockage(`${CLE_PRECEDENTE}-${annee}`, cles);
-      } else {
-        setBilan(null);
-        ecrireStockage(`${CLE_PRECEDENTE}-${annee}`, null);
-      }
+      if (Array.isArray(precedentes)) {
+        const avant = new Set(precedentes);
+        const maintenant = new Set(cles);
+        setBilan({
+          corrigees: precedentes.filter((c) => !maintenant.has(c)).length,
+          nouvelles: new Set(cles.filter((c) => !avant.has(c))),
+        });
+      } else setBilan(null);
+      ecrireStockage(`${CLE_PRECEDENTE}-${annee}`, cles);
     }
     setChargement(false);
   }, [annee]);
@@ -163,22 +145,17 @@ export default function RapportAnomalies({ annee, onNaviguer }) {
     }
   };
 
-  const toutes = useMemo(
-    () => [...anomaliesBase, ...anomaliesLei].sort((a, b) => ORDRE[a.gravite] - ORDRE[b.gravite]),
-    [anomaliesBase, anomaliesLei],
-  );
-  const compteurs = useMemo(
-    () => Object.fromEntries(Object.keys(GRAVITES).map((g) => [g,
-      (totauxBase[g] ?? 0) + anomaliesLei.filter((a) => a.gravite === g).length])),
-    [totauxBase, anomaliesLei],
-  );
-  const total = Object.values(compteurs).reduce((s, n) => s + n, 0);
-  const nonAffichees = total - toutes.length;
-  const parGravite = filtre ? toutes.filter((a) => a.gravite === filtre) : toutes;
+  // Une entrée par ligne du registre, qui réunit toutes ses anomalies (GLEIF compris)
+  const groupes = useMemo(() => regrouperAnomalies([...anomaliesBase, ...anomaliesLei]), [anomaliesBase, anomaliesLei]);
+  const compteurs = useMemo(() => compterGroupes(groupes), [groupes]);
+  const total = groupes.length;
+  const totalAnomalies = anomaliesBase.length + anomaliesLei.length;
+  const totalEnAttente = enAttente.length;
+  const parGravite = filtre ? groupes.filter((g) => g.gravite === filtre) : groupes;
   // Recherche : gravité, champ concerné, ligne concernée (noms et codes) et texte de l'anomalie
   const textesAnomalie = (a) => [GRAVITES[a.gravite]?.label, libelleColonne(a.modele, a.colonne), codeColonne(a.modele, a.colonne),
     referenceLisible(a.reference, noms), a.reference, a.message, a.source];
-  const affichees = filtrerParRecherche(parGravite, recherche, textesAnomalie);
+  const affichees = filtrerParRecherche(parGravite, recherche, (g) => [g.type, ...g.anomalies.flatMap(textesAnomalie)]);
   const attenteAffichees = filtrerParRecherche(enAttente, recherche, textesAnomalie);
   const aucunResultat = (
     <p className="p-4 rounded-lg bg-gray-50 dark:bg-gray-800 text-sm">Aucune anomalie ne correspond à « {recherche.trim()} ».</p>
@@ -201,7 +178,7 @@ export default function RapportAnomalies({ annee, onNaviguer }) {
             <tr key={a.rejet_id || `${a.source || 'base'}|${a.modele}|${a.colonne}|${a.reference}|${a.message}`} className="border-b dark:border-gray-800 align-top">
               <td className="py-2 pr-4">
                 <span className={`px-2 py-0.5 rounded-full text-xs whitespace-nowrap ${GRAVITES[a.gravite].classes}`}>{GRAVITES[a.gravite].label}</span>
-                {!a.source && bilan?.nouvelles.has(cleAnomalie(a)) && (
+                {bilan?.nouvelles.has(cleAttente(a)) && (
                   <span className="block mt-1 w-fit px-2 py-0.5 rounded-full text-xs whitespace-nowrap bg-indigo-100 text-indigo-800 dark:bg-indigo-900/40 dark:text-indigo-200">Nouvelle</span>
                 )}
               </td>
@@ -221,6 +198,82 @@ export default function RapportAnomalies({ annee, onNaviguer }) {
               </td>
             </tr>
           ))}
+        </tbody>
+      </table>
+    </div>
+  );
+
+  const badge = (gravite) => (
+    <span className={`px-2 py-0.5 rounded-full text-xs whitespace-nowrap ${GRAVITES[gravite].classes}`}>{GRAVITES[gravite].label}</span>
+  );
+  const champ = (a) => (
+    <>
+      <span className="font-medium">{libelleColonne(a.modele, a.colonne) ?? codeColonne(a.modele, a.colonne)}</span>
+      <span className="opacity-50"> ({codeColonne(a.modele, a.colonne)})</span>
+    </>
+  );
+  const tableauGroupes = (liste) => (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="text-left border-b dark:border-gray-700">
+            <th className="py-2 pr-4 font-medium">Gravité</th>
+            <th className="py-2 pr-4 font-medium">Ligne concernée</th>
+            <th className="py-2 pr-4 font-medium">Anomalies</th>
+            <th className="py-2" />
+          </tr>
+        </thead>
+        <tbody>
+          {liste.map((g) => {
+            const principale = g.navigation;
+            return (
+              <tr key={g.cle} className="border-b dark:border-gray-800 align-top">
+                <td className="py-3 pr-4">
+                  {badge(g.gravite)}
+                  {bilan?.nouvelles.has(cleGroupe(g)) && (
+                    <span className="block mt-1 w-fit px-2 py-0.5 rounded-full text-xs whitespace-nowrap bg-indigo-100 text-indigo-800 dark:bg-indigo-900/40 dark:text-indigo-200">Nouvelle</span>
+                  )}
+                </td>
+                <td className="py-3 pr-4 text-xs w-64">
+                  <span className="block font-medium text-sm">{g.type}</span>
+                  <span className="block break-words opacity-80" title={g.reference || undefined}>{referenceLisible(g.reference, noms)}</span>
+                </td>
+                <td className="py-3 pr-4">
+                  {g.anomalies.length > 1 && (
+                    <p className="text-xs opacity-60 mb-1">{g.anomalies.length} points à corriger</p>
+                  )}
+                  <ul className={`list-none p-0 m-0 ${g.anomalies.length > 1 ? 'space-y-2' : ''}`}>
+                    {g.anomalies.map((a) => {
+                      const ailleurs = a.section && principale && a.section !== principale.section;
+                      return (
+                        <li key={`${a.source || 'base'}|${a.modele}|${a.colonne}|${a.message}`}
+                          className={g.anomalies.length > 1 ? 'pl-3 border-l-2 border-gray-200 dark:border-gray-700' : ''}>
+                          <span className="text-xs">
+                            {champ(a)}
+                            {a.gravite !== g.gravite && <span className="ml-2">{badge(a.gravite)}</span>}
+                            {a.source && <span className="ml-2 opacity-60">{a.source}</span>}
+                          </span>
+                          <span className="block">{a.message}</span>
+                          {ailleurs && (
+                            <button onClick={() => onNaviguer(a.section, a)} className="mt-0.5 text-xs text-indigo-700 dark:text-indigo-300 hover:underline">
+                              Corriger dans « {libelleColonne(a.modele, null) ?? a.modele} » →
+                            </button>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </td>
+                <td className="py-3 text-right">
+                  {principale && (
+                    <button onClick={() => onNaviguer(principale.section, principale)} className="px-3 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 whitespace-nowrap">
+                      Aller au tableau
+                    </button>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>
@@ -324,18 +377,17 @@ export default function RapportAnomalies({ annee, onNaviguer }) {
               </button>
             ))}
           </div>
+          <p className="mb-2 text-xs opacity-80">
+            Une anomalie par ligne du registre (contrat, service, prestataire…) : elle réunit tous les points à corriger
+            sur cette ligne et prend la gravité la plus forte d'entre eux
+            {totalAnomalies > total && ` (${pluriel(totalAnomalies, 'point')} au total)`}.
+          </p>
           <ul className="mb-4 text-xs opacity-80 space-y-0.5">
             {Object.entries(GRAVITES).map(([cle, g]) => (
               <li key={cle}><span className="font-medium">{g.label}</span> : {g.sens}.</li>
             ))}
           </ul>
-          {nonAffichees > 0 && (
-            <div className="mb-4 p-3 rounded-lg bg-orange-50 dark:bg-orange-900/30 text-orange-800 dark:text-orange-200 text-sm">
-              Le registre compte {nombre(total)} anomalies : {nombre(toutes.length)} sont affichées
-              ({nombre(LIMITE_API)} au plus par gravité). Corrigez-les puis relancez l'analyse pour afficher les suivantes.
-            </div>
-          )}
-          {toutes.length === 0 ? (
+          {groupes.length === 0 ? (
             <p className="p-4 rounded-lg bg-green-50 dark:bg-green-900/30 text-green-800 dark:text-green-200 text-sm">
               Aucune anomalie dans le registre.{gleif.etat !== 'fait' && ' Pensez à vérifier aussi les LEI auprès du GLEIF.'}
             </p>
@@ -343,7 +395,7 @@ export default function RapportAnomalies({ annee, onNaviguer }) {
             <>
               <ChampRecherche valeur={recherche} onChange={setRecherche} resultats={affichees.length} total={parGravite.length}
                 placeholder="Rechercher un contrat, un prestataire, un champ, un mot du message…" />
-              {affichees.length === 0 ? aucunResultat : tableauAnomalies(affichees)}
+              {affichees.length === 0 ? aucunResultat : tableauGroupes(affichees)}
             </>
           )}
         </>
@@ -357,12 +409,6 @@ export default function RapportAnomalies({ annee, onNaviguer }) {
             qu'elles ne sont pas complétées, et bloquent l'export pour l'ACPR. Ouvrez chacune pour la
             compléter et l'enregistrer, ou l'écarter.
           </p>
-          {totalEnAttente > enAttente.length && (
-            <div className="mb-4 p-3 rounded-lg bg-orange-50 dark:bg-orange-900/30 text-orange-800 dark:text-orange-200 text-sm">
-              {nombre(totalEnAttente)} lignes en attente : les {nombre(enAttente.length)} premières sont affichées.
-              Traitez-les puis relancez l'analyse pour afficher les suivantes.
-            </div>
-          )}
           {enAttente.length === 0 ? (
             <p className="p-4 rounded-lg bg-green-50 dark:bg-green-900/30 text-green-800 dark:text-green-200 text-sm">
               Aucune ligne importée en attente.

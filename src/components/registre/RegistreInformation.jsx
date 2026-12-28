@@ -446,12 +446,31 @@ function EditeurSection({ annee, section, lectureSeule, onChangement, anomalie, 
       {anomalie && !rejetTraite && (
         <div className="mb-4 p-3 rounded-lg bg-yellow-50 dark:bg-yellow-900/30 text-yellow-900 dark:text-yellow-100 text-sm flex justify-between items-start gap-4">
           <div>
-            <p className="font-medium">
-              Anomalie à corriger — {libelleColonne(anomalie.modele, anomalie.colonne) ?? codeColonne(anomalie.modele, anomalie.colonne)}
-              <span className="font-normal opacity-60"> ({codeColonne(anomalie.modele, anomalie.colonne)})</span>
-              {anomalie.reference && <span className="font-normal"> · {anomalie.reference}</span>}
-            </p>
-            <p className="mt-1">{anomalie.message}</p>
+            {anomalie.details ? (
+              <>
+                <p className="font-medium">
+                  Anomalie à corriger — {anomalie.details.length} points
+                  {anomalie.reference && <span className="font-normal"> · {anomalie.reference}</span>}
+                </p>
+                <ul className="mt-1 list-disc pl-5 space-y-1">
+                  {anomalie.details.map((d) => (
+                    <li key={`${d.colonne}|${d.message}`}>
+                      <span className="font-medium">{libelleColonne(d.modele, d.colonne) ?? codeColonne(d.modele, d.colonne)}</span>
+                      <span className="opacity-60"> ({codeColonne(d.modele, d.colonne)})</span> : {d.message}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <>
+                <p className="font-medium">
+                  Anomalie à corriger — {libelleColonne(anomalie.modele, anomalie.colonne) ?? codeColonne(anomalie.modele, anomalie.colonne)}
+                  <span className="font-normal opacity-60"> ({codeColonne(anomalie.modele, anomalie.colonne)})</span>
+                  {anomalie.reference && <span className="font-normal"> · {anomalie.reference}</span>}
+                </p>
+                <p className="mt-1">{anomalie.message}</p>
+              </>
+            )}
             {!chargement && cible.rejet && !lectureSeule && (
               <p className="mt-1 opacity-80">
                 Le formulaire ci-dessous reprend les valeurs du fichier{cible.ligne ? ' sur la ligne déjà présente au registre' : ''} :
