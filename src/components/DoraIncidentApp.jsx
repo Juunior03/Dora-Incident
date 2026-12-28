@@ -2814,8 +2814,10 @@ export default function DoraIncidentApp() {
                           </div>
 
                           <div className="space-y-2 mt-2">
+                              {/* Position comme clé : les entités n'ont pas d'identifiant, la liste ne fait que s'allonger
+                                  ou se raccourcir et ses champs sont contrôlés (aucun état propre à une ligne) */}
                               {draft.affectedEntity.map((ae, idx) => (
-                                <div key={`affected-entity-${idx}`} className="p-3 rounded-lg border dark:border-gray-600 bg-white dark:bg-gray-800/40">
+                                <div key={`affected-entity-${idx}` /* NOSONAR */} className="p-3 rounded-lg border dark:border-gray-600 bg-white dark:bg-gray-800/40">
                                   <div className="flex gap-2">
                                     <input data-champ={`affectedEntity.${idx}.name`}
                                       placeholder="Name"

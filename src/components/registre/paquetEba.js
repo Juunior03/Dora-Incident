@@ -267,7 +267,9 @@ export function construirePaquet(donnees, parametres) {
     [`${nom}/reports/report.json`]: `${JSON.stringify({
       documentInfo: {
         documentType: 'https://xbrl.org/2021/xbrl-csv',
-        extends: ['http://www.eba.europa.eu/eu/fr/xbrl/crr/fws/dora/4.0/mod/dora.json'],
+        // Identifiant du point d'entrée de la taxonomie EBA, imposé tel quel (en http) par la taxonomie :
+        // ce n'est pas une adresse appelée par l'application
+        extends: ['http://www.eba.europa.eu/eu/fr/xbrl/crr/fws/dora/4.0/mod/dora.json'], // NOSONAR
       },
     }, null, 4)}\n`,
     [`${nom}/reports/parameters.csv`]: [

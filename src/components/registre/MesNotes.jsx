@@ -22,21 +22,10 @@ function correspondEtat(note, etat) {
   return true;
 }
 
-// Filtres conservés pendant la session (retour depuis une note ouverte)
-const CLE_FILTRES = 'dora-mes-notes-filtres';
-// Seules des valeurs connues sont conservées et relues : un contenu altéré du stockage est ignoré
-const ETATS_CONNUS = new Set(ETATS.map(([e]) => e));
-function filtresValides(f) {
-  const valide = {};
-  if (typeof f?.etat === 'string' && ETATS_CONNUS.has(f.etat)) valide.etat = f.etat;
-  if (typeof f?.annee === 'string' && /^(\d{4})?$/.test(f.annee)) valide.annee = f.annee;
-  if (typeof f?.section === 'string' && (f.section === '' || Object.hasOwn(SECTION, f.section))) valide.section = f.section;
-  if (typeof f?.recherche === 'string') valide.recherche = f.recherche.slice(0, 200);
-  return valide;
-}
-function lireFiltres() {
-  try { return filtresValides(JSON.parse(sessionStorage.getItem(CLE_FILTRES) ?? '{}')); } catch { return {}; }
-}
+// Filtres conservés pendant la session (retour depuis une note ouverte) : gardés en mémoire de
+// l'application, jamais écrits dans le stockage du navigateur
+let filtresMemorises = {};
+const lireFiltres = () => filtresMemorises;
 
 // Libellé lisible des lignes annotées : lignes des tableaux concernés et des tableaux qu'ils citent
 async function decrireLignes(notes) {
@@ -99,9 +88,7 @@ export default function MesNotes({ onOuvrir, onChangement }) {
   const [section, setSection] = useState(initial.section ?? '');
   const [recherche, setRecherche] = useState(initial.recherche ?? '');
   useEffect(() => {
-    try {
-      sessionStorage.setItem(CLE_FILTRES, JSON.stringify(filtresValides({ etat, annee: String(annee), section, recherche })));
-    } catch { /* stockage indisponible */ }
+    filtresMemorises = { etat, annee, section, recherche };
   }, [etat, annee, section, recherche]);
 
   const charger = useCallback(async () => {
@@ -247,13 +234,13 @@ export default function MesNotes({ onOuvrir, onChangement }) {
                   const supprimee = libelles.has(n.id) && libelle === null;
                   return (
                     <li key={n.id} className={`flex items-start gap-4 px-5 py-4 transition-colors ${n.traitee ? 'bg-gray-50/70 dark:bg-gray-800/30' : ''}`}>
-                      <button type="button" onClick={() => basculer(n)} role="checkbox" aria-checked={n.traitee}
-                        aria-label={n.traitee ? 'Marquer à traiter' : 'Marquer comme traitée'}
-                        title={n.traitee ? 'Marquer à traiter' : 'Marquer comme traitée'}
-                        className={`mt-0.5 w-5 h-5 shrink-0 rounded-full border-2 flex items-center justify-center text-xs transition-colors ${n.traitee
-                          ? 'bg-green-600 border-green-600 text-white' : 'border-gray-300 dark:border-gray-500 hover:border-green-600'}`}>
-                        {n.traitee ? '✓' : ''}
-                      </button>
+                      <span className="relative mt-0.5 w-5 h-5 shrink-0">
+                        <input type="checkbox" checked={Boolean(n.traitee)} onChange={() => basculer(n)}
+                          aria-label={n.traitee ? 'Marquer à traiter' : 'Marquer comme traitée'}
+                          title={n.traitee ? 'Marquer à traiter' : 'Marquer comme traitée'}
+                          className="peer block appearance-none w-5 h-5 m-0 rounded-full border-2 cursor-pointer transition-colors border-gray-300 dark:border-gray-500 hover:border-green-600 checked:bg-green-600 checked:border-green-600 checked:hover:border-green-600" />
+                        <span aria-hidden="true" className="pointer-events-none absolute inset-0 hidden peer-checked:flex items-center justify-center text-xs text-white">✓</span>
+                      </span>
                       <div className="flex-1 min-w-0 flex flex-wrap gap-x-6 gap-y-2">
                         <div className="w-60 shrink-0 text-sm">
                           <span className="block font-medium">{SECTION[n.section]?.title ?? n.section}</span>
