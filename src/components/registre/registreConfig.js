@@ -281,7 +281,9 @@ export const SECTIONS = [
     pk: ['reference_contrat', 'lei_entite'],
     fields: [
       { name: 'reference_contrat', label: 'Contrat', code: 'B_03.01.0010', type: 'fk', fk: fkContrat, required: true, list: true },
-      { name: 'lei_entite', label: 'Entité signataire', code: 'B_03.01.0020', type: 'fk', fk: fkEntite, required: true, list: true },
+      // Registre individuel : l'entité signataire est en principe l'entité qui tient le registre
+      { name: 'lei_entite', label: 'Entité signataire', code: 'B_03.01.0020', type: 'fk', fk: fkEntite, required: true, list: true, defautTeneur: true,
+        help: "Proposée par défaut : l'entité qui tient le registre (modifiable)" },
     ],
   },
   {
@@ -292,7 +294,8 @@ export const SECTIONS = [
     pk: ['reference_contrat', 'lei_entite'],
     fields: [
       { name: 'reference_contrat', label: 'Contrat', code: 'B_03.03.0010', type: 'fk', fk: fkContrat, required: true, list: true },
-      { name: 'lei_entite', label: 'Entité du groupe qui fournit le service', code: 'B_03.03.0020', type: 'fk', fk: fkEntite, required: true, list: true },
+      { name: 'lei_entite', label: 'Entité du groupe qui fournit le service', code: 'B_03.03.0020', type: 'fk', fk: fkEntite, required: true, list: true, defautTeneur: true,
+        help: "Proposée par défaut : l'entité qui tient le registre (modifiable)" },
     ],
   },
   {
