@@ -102,98 +102,69 @@ async function compter(annee) {
   };
 }
 
-// Indicateur chiffré d'une carte : valeur, libellé, couleur selon l'état
-function Indicateur({ valeur, libelle, ton = 'neutre' }) {
-  const couleurs = {
-    rouge: 'text-red-700 dark:text-red-300',
-    orange: 'text-orange-700 dark:text-orange-300',
-    neutre: '',
-    attenue: 'opacity-40',
-  };
+// Chiffre d'une ligne : valeur, libellé ; rouge pour les anomalies bloquantes, zéro grisé
+function Chiffre({ valeur, libelle, alerte = false }) {
+  const zero = valeur === 0;
+  const texte = valeur === undefined ? '…' : valeur === null ? '—' : nombre(valeur);
   return (
-    <div className="px-4 py-3">
-      <p className={`text-2xl font-semibold tabular-nums leading-tight ${couleurs[ton]}`}>{valeur}</p>
-      <p className="text-xs opacity-60 mt-0.5">{libelle}</p>
+    <div className="min-w-[6.5rem]">
+      <p className={`text-base font-semibold tabular-nums leading-tight ${alerte && valeur > 0
+        ? 'text-red-700 dark:text-red-400'
+        : zero || valeur === undefined || valeur === null ? 'text-gray-400 dark:text-gray-500' : ''}`}>{texte}</p>
+      <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{libelle}</p>
     </div>
   );
 }
 
-Indicateur.propTypes = {
-  valeur: PropTypes.node.isRequired,
+Chiffre.propTypes = {
+  valeur: PropTypes.number,
   libelle: PropTypes.string.isRequired,
-  ton: PropTypes.oneOf(['rouge', 'orange', 'neutre', 'attenue']),
+  alerte: PropTypes.bool,
 };
 
-function CarteRegistre({ registre: a, comptes: c, gestionnaire, onOuvrir, onCloturer, onRouvrir }) {
+function LigneRegistre({ registre: a, comptes: c, gestionnaire, onOuvrir, onCloturer, onRouvrir }) {
   const cloture = a.statut === 'cloture';
-  const vide = c && !c.erreur && c.contrats === 0;
-  const pret = c && !c.erreur && !vide && c.bloquantes === 0 && c.attente === 0;
-  const valeur = (n) => (c ? (c.erreur || n === null || n === undefined ? '—' : nombre(n)) : '…');
+  // undefined : en cours de calcul ; null : indisponible
+  const v = (n) => (!c ? undefined : c.erreur || n === null || n === undefined ? null : n);
   const autres = c && !c.erreur ? c.total - c.bloquantes : null;
   return (
-    <li className="rounded-xl border dark:border-gray-700 bg-white dark:bg-gray-900/40 shadow-sm hover:shadow-md hover:border-indigo-200 dark:hover:border-indigo-800 transition">
-      {/* En-tête : année, nom, statut, ouverture */}
-      <div className="flex flex-wrap items-center gap-4 px-5 pt-5 pb-4">
-        <span className={`w-14 h-14 shrink-0 rounded-xl flex items-center justify-center text-lg font-semibold ${cloture
-          ? 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300'
-          : 'bg-indigo-50 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-200'}`}>
-          {a.annee}
-        </span>
-        <div className="flex-1 min-w-[12rem]">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-base font-semibold">Registre d&apos;information {a.annee}</h3>
-            <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs ${cloture
-              ? 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-200'
-              : 'bg-green-50 text-green-800 dark:bg-green-900/40 dark:text-green-200'}`}>
-              <span className={`w-1.5 h-1.5 rounded-full ${cloture ? 'bg-gray-400' : 'bg-green-500'}`} />
-              {cloture ? `Clôturé${a.cloture_le ? ` le ${date(a.cloture_le)}` : ''}` : 'Ouvert'}
-            </span>
-          </div>
-          <p className="text-xs opacity-60 mt-0.5">Situation au 31/12/{a.annee}{cloture ? ' · consultation seule' : ''}</p>
-        </div>
-        <button type="button" onClick={() => onOuvrir(a.annee)}
-          className="px-4 py-2 rounded-lg text-sm font-medium bg-indigo-600 text-white hover:bg-indigo-700 transition-colors">
-          Ouvrir le registre →
-        </button>
-      </div>
-
-      {/* Indicateurs */}
-      <div className="mx-5 grid grid-cols-2 sm:grid-cols-5 divide-x dark:divide-gray-700 rounded-lg bg-gray-50 dark:bg-gray-800/60">
-        <Indicateur valeur={valeur(c?.bloquantes)} libelle="Anomalies bloquantes" ton={c?.bloquantes > 0 ? 'rouge' : c ? 'neutre' : 'attenue'} />
-        <Indicateur valeur={valeur(autres)} libelle="Autres anomalies" ton={c ? 'neutre' : 'attenue'} />
-        <Indicateur valeur={valeur(c?.attente)} libelle="Lignes en attente d’import" ton={c?.attente > 0 ? 'orange' : c ? 'neutre' : 'attenue'} />
-        <Indicateur valeur={valeur(c?.contrats)} libelle="Contrats" ton={c ? 'neutre' : 'attenue'} />
-        <Indicateur valeur={valeur(c?.prestataires)} libelle="Prestataires TIC" ton={c ? 'neutre' : 'attenue'} />
-      </div>
-
-      {/* Pied : état de l'export, action secondaire */}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
-        <p className="text-sm">
-          {!c && <span className="opacity-50">Analyse du registre…</span>}
-          {c?.erreur && <span className="opacity-60">Anomalies non disponibles</span>}
-          {vide && c.bloquantes === 0 && c.attente === 0 && <span className="opacity-60">Registre vide : aucun contrat déclaré</span>}
-          {pret && <span className="text-green-700 dark:text-green-300">✓ Prêt pour l&apos;export ACPR</span>}
-          {c && !c.erreur && (c.bloquantes > 0 || c.attente > 0) && (
-            <span className="text-red-700 dark:text-red-300">
-              Pas encore prêt pour l&apos;export : {[
-                c.bloquantes > 0 && `${nombre(c.bloquantes)} anomalie${c.bloquantes > 1 ? 's' : ''} bloquante${c.bloquantes > 1 ? 's' : ''}`,
-                c.attente > 0 && `${nombre(c.attente)} ligne${c.attente > 1 ? 's' : ''} en attente d’import`,
-              ].filter(Boolean).join(' et ')} à traiter
-            </span>
-          )}
+    <li className="flex flex-wrap items-center gap-x-6 gap-y-3 px-1 py-5 border-t first:border-t-0 border-gray-200 dark:border-gray-700/70 hover:bg-gray-50/70 dark:hover:bg-white/5 transition-colors">
+      <div className="w-36 shrink-0">
+        <h3 className="text-lg font-semibold leading-tight">
+          <span className="sr-only">Registre d&apos;information </span>{a.annee}
+        </h3>
+        <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+          {cloture ? `Clôturé${a.cloture_le ? ` le ${date(a.cloture_le)}` : ''}` : `Ouvert · au 31/12/${a.annee}`}
         </p>
+      </div>
+
+      <div className="flex flex-1 flex-wrap gap-x-8 gap-y-3">
+        <Chiffre valeur={v(c?.bloquantes)} libelle="bloquantes" alerte />
+        <Chiffre valeur={v(autres)} libelle="autres anomalies" />
+        <Chiffre valeur={v(c?.attente)} libelle="en attente d’import" />
+        <Chiffre valeur={v(c?.contrats)} libelle="contrats" />
+        <Chiffre valeur={v(c?.prestataires)} libelle="prestataires" />
+      </div>
+
+      <div className="flex items-center gap-5 ml-auto text-sm">
         {gestionnaire && (
           <button type="button" onClick={() => (cloture ? onRouvrir(a.annee) : onCloturer(a.annee))}
-            className="px-3 py-1.5 rounded-lg text-xs text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors">
-            {cloture ? 'Rouvrir le registre' : 'Clôturer le registre'}
+            aria-label={`${cloture ? 'Rouvrir' : 'Clôturer'} le registre ${a.annee}`}
+            className="text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200 transition-colors">
+            {cloture ? 'Rouvrir' : 'Clôturer'}
           </button>
         )}
+        <button type="button" onClick={() => onOuvrir(a.annee)}
+          aria-label={`${cloture ? 'Consulter' : 'Ouvrir'} le registre ${a.annee}`}
+          className="font-medium text-indigo-700 dark:text-indigo-300 hover:text-indigo-900 dark:hover:text-indigo-100 transition-colors">
+          {cloture ? 'Consulter →' : 'Ouvrir →'}
+        </button>
       </div>
     </li>
   );
 }
 
-CarteRegistre.propTypes = {
+LigneRegistre.propTypes = {
   registre: PropTypes.shape({ annee: PropTypes.number, statut: PropTypes.string, cloture_le: PropTypes.string }).isRequired,
   comptes: PropTypes.object,
   gestionnaire: PropTypes.bool,
@@ -219,7 +190,7 @@ export default function ListeRegistres({ annees, gestionnaire, onOuvrir, onCreer
   const liste = [...annees].reverse();
 
   return (
-    <div className="p-6 rounded-2xl bg-white/90 dark:bg-white/5 shadow">
+    <div className="px-8 py-7 rounded-2xl bg-white/90 dark:bg-white/5 shadow">
       <div className="flex flex-wrap items-start justify-between gap-4 mb-6">
         <div>
           <h2 className="text-xl font-semibold">Registres d&apos;information</h2>
@@ -229,7 +200,7 @@ export default function ListeRegistres({ annees, gestionnaire, onOuvrir, onCreer
         </div>
         {gestionnaire && (
           <button type="button" onClick={() => setFenetre(true)}
-            className="px-4 py-2 rounded-lg text-sm font-medium border border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 transition-colors">
+            className="text-sm font-medium text-indigo-700 dark:text-indigo-300 hover:text-indigo-900 dark:hover:text-indigo-100 transition-colors">
             + Nouveau registre
           </button>
         )}
@@ -240,9 +211,9 @@ export default function ListeRegistres({ annees, gestionnaire, onOuvrir, onCreer
           Aucun registre pour le moment.{gestionnaire ? ' Créez le premier avec « Nouveau registre ».' : ''}
         </p>
       ) : (
-        <ul className="list-none p-0 m-0 space-y-4">
+        <ul className="list-none p-0 m-0 border-y border-gray-200 dark:border-gray-700/70">
           {liste.map((a) => (
-            <CarteRegistre key={a.annee} registre={a} comptes={comptes[a.annee]} gestionnaire={gestionnaire}
+            <LigneRegistre key={a.annee} registre={a} comptes={comptes[a.annee]} gestionnaire={gestionnaire}
               onOuvrir={onOuvrir} onCloturer={onCloturer} onRouvrir={onRouvrir} />
           ))}
         </ul>
