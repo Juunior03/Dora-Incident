@@ -44,3 +44,23 @@ export async function chargerAnnuaire() {
     }
   }
 }
+
+// Notes personnelles (registre_notes) : la base ne renvoie que celles du compte connecté.
+// Une ligne est désignée par sa section et sa clé (valeurs de la clé primaire séparées par « | »).
+export async function chargerNotes(annee, section) {
+  const { data, error } = await supabase.from('registre_notes').select('ligne, texte').eq('annee', annee).eq('section', section);
+  return error ? new Map() : new Map(data.map((n) => [n.ligne, n.texte]));
+}
+
+/** Enregistre la note (texte vide : la supprime) */
+export async function enregistrerNote(annee, section, ligne, texte) {
+  if (!texte.trim()) {
+    return supabase.from('registre_notes').delete().eq('annee', annee).eq('section', section).eq('ligne', ligne);
+  }
+  return supabase.from('registre_notes').upsert({ annee, section, ligne, texte }, { onConflict: 'utilisateur,annee,section,ligne' });
+}
+
+/** Suit la ligne quand sa clé change (ex. référence de contrat modifiée) */
+export async function renommerNote(annee, section, ancienne, nouvelle) {
+  return supabase.from('registre_notes').update({ ligne: nouvelle }).eq('annee', annee).eq('section', section).eq('ligne', ancienne);
+}
