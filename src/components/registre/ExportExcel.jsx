@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import { chargerRegistre } from './donnees';
 import { messageErreur } from './erreursBase';
-import { classeurXlsx, feuillesEba, feuillesLisibles, modelesEba, ongletsLisibles, tableauxEba } from './exportExcel';
+import { classeurXlsx, feuillesEba, feuillesLisibles, modelesEba, ongletsLisibles, tableauxEba } from './classeurExcel';
 
 const aujourdhui = () => new Date().toISOString().slice(0, 10);
 const nombre = (n) => n.toLocaleString('fr-FR');
