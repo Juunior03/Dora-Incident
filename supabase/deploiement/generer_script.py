@@ -19,12 +19,13 @@ MIGRATIONS = [
     '20261013000000_registre_par_annee',
     '20261014000000_annuaire_prestataires',
     '20261015000000_notes_personnelles',
+    '20261016000000_notes_suivi',
 ]
 
 ENTETE = """-- =============================================================================
 -- Déploiement du registre d'information DORA sur le Supabase self-hosted (octobre 2026)
 --
--- Contenu : les migrations 20260930000000 à 20261015000000, dans l'ordre (chacune dans sa
+-- Contenu : les migrations 20260930000000 à 20261016000000, dans l'ordre (chacune dans sa
 -- propre transaction). La migration 20260928000000 (durcissement RLS) doit déjà être appliquée.
 -- Le script est rejouable : le relancer après un incident ne crée pas de doublon.
 -- Aucune déclaration d'incident ni aucun commentaire n'est modifié ; les comptes existants

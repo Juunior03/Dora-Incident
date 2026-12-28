@@ -5,7 +5,7 @@ import { supabase } from '../../supabaseClient';
 import { SECTIONS } from './registreConfig';
 import { messageErreur } from './erreursBase';
 import { champParCode, codeColonne, codesColonnes, libelleColonne } from './libellesRegistre';
-import { chargerNotes, chargerTout, filtrerParRecherche, renommerNote } from './donnees';
+import { chargerNotes, chargerTout, compterNotesATraiter, filtrerParRecherche, renommerNote } from './donnees';
 import NotePersonnelle from './NotePersonnelle';
 import ChampRecherche from './ChampRecherche';
 import { amenerAuFormulaire, montrerLigne } from './defilement';
@@ -626,6 +626,11 @@ export default function RegistreInformation({ roleRegistre }) {
   const [annee, setAnnee] = useState(adresse.annee ?? null); // null = liste des registres ou annuaire
   const [vueListe, setVueListe] = useState(adresse.annuaire ? 'annuaire' : adresse.notes ? 'notes' : 'registres');
   const [ligneCible, setLigneCible] = useState(null); // ligne à ouvrir, demandée depuis « Mes notes »
+  const [notesATraiter, setNotesATraiter] = useState(null); // compteur de l'onglet « Mes notes »
+  const compterNotes = useCallback(async () => setNotesATraiter(await compterNotesATraiter()), []);
+  useEffect(() => {
+    if (!annee) compterNotes(); // à chaque retour au niveau des onglets
+  }, [annee, compterNotes]);
   useEffect(() => {
     const cible = annee ? `#registre/${annee}/${active}` : adresseListe(vueListe);
     if (globalThis.location.hash !== cible) globalThis.history.replaceState(null, '', cible);
@@ -745,6 +750,12 @@ export default function RegistreInformation({ roleRegistre }) {
                 ? 'bg-white dark:bg-white/10 shadow font-medium text-indigo-700 dark:text-indigo-300'
                 : 'opacity-70 hover:opacity-100 hover:bg-white/60 dark:hover:bg-white/5'}`}>
               {libelle}
+              {v === 'notes' && notesATraiter > 0 && (
+                <span title={`${notesATraiter} note${notesATraiter > 1 ? 's' : ''} à traiter`}
+                  className="ml-2 px-1.5 py-0.5 rounded-full text-xs bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200">
+                  {notesATraiter}
+                </span>
+              )}
             </button>
           ))}
         </div>
@@ -757,7 +768,7 @@ export default function RegistreInformation({ roleRegistre }) {
         {vueListe === 'notes' && (
           <div className="p-6 rounded-2xl bg-white/90 dark:bg-white/5 shadow">
             <h2 className="text-xl font-semibold mb-1">Mes notes</h2>
-            <MesNotes onOuvrir={ouvrirNote} />
+            <MesNotes onOuvrir={ouvrirNote} onChangement={compterNotes} />
           </div>
         )}
         {vueListe === 'registres' && (
