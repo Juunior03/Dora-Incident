@@ -25,21 +25,11 @@ const CATEGORIES_CHIFFRES = [
 
 const texte = (v) => (typeof v === 'string' ? v.trim() : '');
 
-/**
- * @returns [{ gravite: 'bloquant' | 'avertissement', message }]
- *   bloquant : non conforme au format ou à une obligation explicite (rejet ou relance probable)
- *   avertissement : point relevé fréquemment par l'ACPR, à vérifier
- */
-export function controlesAcpr(rapport) {
-  const r = [];
-  const bloquant = (message) => r.push({ gravite: 'bloquant', message });
-  const avertissement = (message) => r.push({ gravite: 'avertissement', message });
-  const type = rapport.incidentSubmission;
-  const suivi = type === 'intermediate_report' || type === 'final_report';
-  const inc = rapport.incident ?? {};
-  const impact = rapport.impactAssessment ?? {};
+// Chaque groupe de contrôles reçoit le contexte commun : le rapport, son type, l'incident, l'impact
+// et les deux fonctions d'ajout (bloquant, avertissement). L'ordre des groupes est celui des messages.
 
-  // Identification
+// Identification : code de l'incident, LEI, reclassement, code ACPR
+function controlerIdentification({ rapport, type, suivi, inc, bloquant }) {
   const code = texte(inc.financialEntityCode);
   if (code && !/^[A-Za-z0-9-]+$/.test(code)) {
     bloquant(`Le code de l'incident « ${code} » ne doit contenir que des lettres, des chiffres et des tirets (« - »).`);
@@ -64,9 +54,11 @@ export function controlesAcpr(rapport) {
   } else if (codeAcpr && !CODE_ACPR.test(codeAcpr)) {
     bloquant(`Le code ACPR « ${codeAcpr} » doit être celui de l'accusé de réception : année, lettre I (incident) ou M (menace), puis 7 chiffres (ex. 2026I0001234).`);
   }
+}
 
-  // Classification : un incident est majeur s'il touche des services critiques et remplit au moins
-  // deux autres critères (ou s'il s'agit d'un accès malveillant ayant entraîné des pertes de données)
+// Classification : un incident est majeur s'il touche des services critiques et remplit au moins
+// deux autres critères (ou s'il s'agit d'un accès malveillant ayant entraîné des pertes de données)
+function controlerClassification({ inc, avertissement }) {
   const criteres = (inc.classificationTypes ?? []).map((c) => c.classificationCriterion);
   const secondaires = criteres.filter((c) => CRITERES_SECONDAIRES.has(c)).length;
   const malveillant = (inc.incidentType?.incidentClassification ?? []).includes('cybersecurity-related');
@@ -75,8 +67,10 @@ export function controlesAcpr(rapport) {
     avertissement("Les critères cochés ne suffisent pas à qualifier l'incident de majeur : il faut « services critiques affectés » "
       + "et au moins deux autres critères (ou un accès malveillant avec pertes de données). Vérifiez la classification avant de notifier.");
   }
+}
 
-  // Formats
+// Formats : durées, pourcentages, montants
+function controlerFormats({ inc, impact, bloquant, avertissement }) {
   if (inc.incidentDuration && !DUREE.test(inc.incidentDuration)) {
     bloquant(`Durée de l'incident « ${inc.incidentDuration} » : format attendu jours:heures:minutes (ex. 00:04:12).`);
   }
@@ -93,8 +87,10 @@ export function controlesAcpr(rapport) {
   if ([inc.grossAmountIndirectDirectCosts, inc.financialRecoveriesAmount, impact.affectedAssets?.valueOfAffectedTransactions].some((v) => v > 0)) {
     avertissement('Les montants (coûts, recouvrements, valeur des transactions) sont attendus en milliers de la devise : 0.1 = 100 €, 1 = 1 000 €.');
   }
+}
 
-  // Champs conditionnels
+// Champs « autre » à préciser et autres autorités notifiées
+function controlerAutresReponses({ rapport, suivi, inc, bloquant }) {
   const typesIncident = inc.incidentType?.incidentClassification ?? [];
   if (typesIncident.includes('other') && !texte(inc.incidentType?.otherIncidentClassification)) {
     bloquant('Type d\'incident « autre » : décrivez précisément la classification (champ « Other incident classification »).');
@@ -112,6 +108,10 @@ export function controlesAcpr(rapport) {
   if (suivi && autorites.length === 0) {
     bloquant('Autres autorités notifiées : répondez « none » si seule l\'ACPR a été informée.');
   }
+}
+
+// Chiffres réels ou estimés (une réponse par catégorie) et cohérence des causes
+function controlerChiffresEtCauses({ suivi, inc, impact, bloquant }) {
   const chiffres = impact.affectedAssets?.numbersActualEstimate ?? [];
   if (suivi || chiffres.length) {
     for (const [nom, valeurs] of CATEGORIES_CHIFFRES) {
@@ -125,18 +125,23 @@ export function controlesAcpr(rapport) {
   if (causesGenerales.length && incoherentes.length) {
     bloquant(`Causes détaillées sans rapport avec les causes générales cochées : ${incoherentes.join(', ')}.`);
   }
-  if (type === 'final_report') {
-    if (!texte(inc.rootCausesInformation)) bloquant('Rapport final : décrivez la séquence des événements ayant conduit à l\'incident (informations sur les causes).');
-    if (!texte(impact.serviceImpact?.descriptionOfTemporaryActionsMeasuresForRecovery)) {
-      bloquant(impact.serviceImpact?.isTemporaryActionsMeasuresForRecovery === true
-        ? 'Rapport final : des actions temporaires sont déclarées (3.33), décrivez-les (3.34).'
-        : 'Rapport final : indiquez pourquoi aucune action temporaire n\'a été prise (3.34, attendu par l\'ACPR).');
-    }
-    if (!(inc.rootCausesDetailedClassification ?? []).length) bloquant('Rapport final : la classification détaillée des causes est obligatoire.');
-    if (!texte(inc.incidentResolutionSummary)) bloquant('Rapport final : décrivez la résolution de l\'incident et les enseignements tirés.');
-  }
+}
 
-  // Chronologie : survenance <= détection <= classification
+// Rapport final : causes, actions temporaires, résolution
+function controlerRapportFinal({ type, inc, impact, bloquant }) {
+  if (type !== 'final_report') return;
+  if (!texte(inc.rootCausesInformation)) bloquant('Rapport final : décrivez la séquence des événements ayant conduit à l\'incident (informations sur les causes).');
+  if (!texte(impact.serviceImpact?.descriptionOfTemporaryActionsMeasuresForRecovery)) {
+    bloquant(impact.serviceImpact?.isTemporaryActionsMeasuresForRecovery === true
+      ? 'Rapport final : des actions temporaires sont déclarées (3.33), décrivez-les (3.34).'
+      : 'Rapport final : indiquez pourquoi aucune action temporaire n\'a été prise (3.34, attendu par l\'ACPR).');
+  }
+  if (!(inc.rootCausesDetailedClassification ?? []).length) bloquant('Rapport final : la classification détaillée des causes est obligatoire.');
+  if (!texte(inc.incidentResolutionSummary)) bloquant('Rapport final : décrivez la résolution de l\'incident et les enseignements tirés.');
+}
+
+// Chronologie (survenance <= détection <= classification), entreprise mère, pays, entités sans LEI
+function controlerCoherence({ rapport, inc, avertissement }) {
   const d = (v) => (v ? new Date(v) : null);
   const [survenance, detection, classification] = [inc.incidentOccurrenceDateTime, inc.detectionDateTime, inc.classificationDateTime].map(d);
   if (detection && classification && classification < detection) {
@@ -155,8 +160,10 @@ export function controlesAcpr(rapport) {
   if ((rapport.affectedEntity ?? []).some((e) => !e.LEI)) {
     avertissement('Entité affectée sans LEI : c\'est admis seulement si elle est l\'entité déclarante elle-même (champs 1.5 et 1.6).');
   }
+}
 
-  // Qualité rédactionnelle relevée par l'ACPR
+// Qualité rédactionnelle relevée par l'ACPR
+function controlerRedaction({ inc, avertissement }) {
   if (texte(inc.incidentDescription) && texte(inc.incidentDescription).length < 150) {
     avertissement('Description de l\'incident très courte : expliquez le problème et en quoi il est majeur, sans abréviations internes, pour un lecteur extérieur.');
   }
@@ -164,5 +171,30 @@ export function controlesAcpr(rapport) {
   if (tiers && (/^(oui|yes|non|no|n\/a|na)$/i.test(tiers) || tiers.length < 15)) {
     avertissement('Incident causé par un prestataire : indiquez « nom légal;code;LEI ou EUID;informations complémentaires » (format recommandé par les autorités européennes). Laissez vide si aucun prestataire n\'est en cause.');
   }
+}
+
+const CONTROLES = [
+  controlerIdentification, controlerClassification, controlerFormats, controlerAutresReponses,
+  controlerChiffresEtCauses, controlerRapportFinal, controlerCoherence, controlerRedaction,
+];
+
+/**
+ * @returns [{ gravite: 'bloquant' | 'avertissement', message }]
+ *   bloquant : non conforme au format ou à une obligation explicite (rejet ou relance probable)
+ *   avertissement : point relevé fréquemment par l'ACPR, à vérifier
+ */
+export function controlesAcpr(rapport) {
+  const r = [];
+  const type = rapport.incidentSubmission;
+  const contexte = {
+    rapport,
+    type,
+    suivi: type === 'intermediate_report' || type === 'final_report',
+    inc: rapport.incident ?? {},
+    impact: rapport.impactAssessment ?? {},
+    bloquant: (message) => r.push({ gravite: 'bloquant', message }),
+    avertissement: (message) => r.push({ gravite: 'avertissement', message }),
+  };
+  for (const controler of CONTROLES) controler(contexte);
   return r;
 }
