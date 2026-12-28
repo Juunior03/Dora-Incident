@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import PropTypes from 'prop-types';
 import { strToU8, zipSync } from 'fflate';
 import { supabase } from '../../supabaseClient';
+import { chargerToutesAnomalies, compterGroupes, regrouperAnomalies } from './regroupementAnomalies';
 import { construirePaquet, MODELES } from './paquetEba';
 import { messageErreur } from './erreursBase';
 import { chargerTout } from './donnees';
@@ -57,8 +58,8 @@ export default function ExportAcpr({ annee, onOuvrirRapport }) {
     (async () => {
       const [t, a] = await Promise.all([
         supabase.from('ri_teneur_registre').select('*').eq('annee', annee).maybeSingle(),
-        // Nombre exact calculé par la base (l'API ne renvoie que 1 000 lignes par requête)
-        supabase.rpc('ri_anomalies', { p_annee: annee }, { count: 'exact', head: true }).eq('gravite', 'bloquant'),
+        // Anomalies bloquantes regroupées par ligne du registre, plus les lignes d'import en attente
+        Promise.all([chargerToutesAnomalies(annee), chargerToutesAnomalies(annee, { attente: true })]),
       ]);
       if (t.error) {
         setErreur(messageErreur(t.error));
@@ -68,7 +69,9 @@ export default function ExportAcpr({ annee, onOuvrirRapport }) {
       setTeneur(t.data);
       if (t.data?.pays) setParametres((p) => ({ ...p, paysAutorite: t.data.pays }));
       // Rapport indisponible (migration non appliquée) : on n'empêche pas l'export
-      setBloquants(a.error ? null : a.count);
+      const [registre, attente] = a;
+      setBloquants(registre.error || attente.error ? null
+        : compterGroupes(regrouperAnomalies(registre.data)).bloquant + attente.data.filter((x) => x.gravite === 'bloquant').length);
     })();
   }, [annee]);
 

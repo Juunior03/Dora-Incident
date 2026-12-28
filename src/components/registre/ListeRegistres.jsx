@@ -4,6 +4,7 @@
 import { useEffect, useState } from 'react';
 import PropTypes from 'prop-types';
 import { supabase } from '../../supabaseClient';
+import { chargerToutesAnomalies, compterGroupes, regrouperAnomalies } from './regroupementAnomalies';
 
 const bouton = 'px-3 py-1.5 rounded-lg text-xs font-medium transition-colors disabled:opacity-50';
 const date = (v) => (v ? new Date(v).toLocaleDateString('fr-FR') : '');
@@ -82,16 +83,15 @@ FenetreNouvelleAnnee.propTypes = {
   onFermer: PropTypes.func.isRequired,
 };
 
-// Anomalies du registre (hors lignes en attente) et lignes en attente d'une année, comptées par la base
+// Anomalies du registre (hors lignes en attente), une par ligne du registre, et lignes en attente d'une année
 async function compter(annee) {
-  const anomalies = () => supabase.rpc('ri_anomalies', { p_annee: annee }, { count: 'exact', head: true }).is('rejet_id', null);
-  const [total, bloquantes, attente] = await Promise.all([
-    anomalies(),
-    anomalies().eq('gravite', 'bloquant'),
+  const [anomalies, attente] = await Promise.all([
+    chargerToutesAnomalies(annee),
     supabase.from('ri_import_rejets').select('*', { count: 'exact', head: true }).eq('annee', annee),
   ]);
-  if (total.error || bloquantes.error) return { erreur: true };
-  return { total: total.count ?? 0, bloquantes: bloquantes.count ?? 0, attente: attente.count ?? 0 };
+  if (anomalies.error) return { erreur: true };
+  const groupes = regrouperAnomalies(anomalies.data);
+  return { total: groupes.length, bloquantes: compterGroupes(groupes).bloquant, attente: attente.count ?? 0 };
 }
 
 export default function ListeRegistres({ annees, gestionnaire, onOuvrir, onCreer, onCloturer, onRouvrir }) {
