@@ -85,3 +85,17 @@ export async function compterNotesATraiter() {
 export async function supprimerNote(id) {
   return supabase.from('registre_notes').delete().eq('id', id);
 }
+
+/** Notes du compte connecté par tableau d'un registre : Map section -> { total, aTraiter } */
+export async function compterMesNotesParSection(annee) {
+  const { data, error } = await supabase.from('registre_notes').select('section, traitee').eq('annee', annee);
+  const comptes = new Map();
+  if (error) return comptes;
+  for (const n of data) {
+    const c = comptes.get(n.section) ?? { total: 0, aTraiter: 0 };
+    c.total += 1;
+    if (!n.traitee) c.aTraiter += 1;
+    comptes.set(n.section, c);
+  }
+  return comptes;
+}

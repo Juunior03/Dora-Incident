@@ -10,7 +10,6 @@ import { libelleValeur } from './formulaire';
 import ChampRecherche from './ChampRecherche';
 
 const SECTION = Object.fromEntries(SECTIONS.map((s) => [s.key, s]));
-const ORDRE_SECTION = Object.fromEntries(SECTIONS.map((s, i) => [s.key, i]));
 const cleLigne = (section, ligne) => section.pk.map((c) => ligne[c]).join('|');
 const date = (v) => new Date(v).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
 const ETATS = [['a_traiter', 'À traiter'], ['traitees', 'Traitées'], ['', 'Toutes']];
@@ -112,7 +111,6 @@ export default function MesNotes({ onOuvrir, onChangement }) {
   const annees = [...new Set(toutes.map((n) => n.annee))].sort((a, b) => b - a);
   const apresAnnee = apresEtat.filter((n) => !annee || n.annee === Number(annee));
   const comptesSection = apresAnnee.reduce((m, n) => m.set(n.section, (m.get(n.section) ?? 0) + 1), new Map());
-  const sections = [...comptesSection.keys()].sort((a, b) => ORDRE_SECTION[a] - ORDRE_SECTION[b]);
   const affichees = apresAnnee.filter((n) => !section || n.section === section);
   const groupes = [...new Set(affichees.map((n) => n.annee))].sort((a, b) => b - a)
     .map((a) => [a, affichees.filter((n) => n.annee === a)]);
@@ -137,9 +135,6 @@ export default function MesNotes({ onOuvrir, onChangement }) {
 
   if (notes === null) return <p className="text-sm opacity-70">Chargement de vos notes…</p>;
 
-  const pastille = (actif) => `px-3 py-1 rounded-full text-sm transition-colors ${actif
-    ? 'bg-indigo-600 text-white'
-    : 'bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700'}`;
   const nb = (n, actif) => <span className={`ml-1.5 text-xs ${actif ? 'opacity-90' : 'opacity-60'}`}>{n}</span>;
 
   return (
@@ -157,6 +152,39 @@ export default function MesNotes({ onOuvrir, onChangement }) {
         </p>
       ) : (
         <>
+          <div className="grid grid-cols-12 gap-6">
+            {/* Tableaux du registre, comme le panneau de gauche d'un registre */}
+            <aside className="col-span-12 md:col-span-3" aria-label="Tableaux">
+              <p className="text-xs font-semibold uppercase tracking-wide opacity-60 mb-2">Tableaux</p>
+              <ul className="list-none p-0 m-0 space-y-1">
+                <li>
+                  <button type="button" onClick={() => setSection('')}
+                    className={`w-full text-left px-3 py-2 rounded-lg text-sm flex justify-between gap-2 transition-colors ${!section
+                      ? 'bg-indigo-50 dark:bg-indigo-900/30 font-medium' : 'hover:bg-gray-100/70 dark:hover:bg-gray-800/50'}`}>
+                    <span>Tous les tableaux</span>
+                    <span className="text-xs self-center opacity-60">{apresAnnee.length}</span>
+                  </button>
+                </li>
+                {SECTIONS.map((t) => {
+                  const n = comptesSection.get(t.key) ?? 0;
+                  return (
+                    <li key={t.key}>
+                      <button type="button" onClick={() => setSection(section === t.key ? '' : t.key)} disabled={!n && section !== t.key}
+                        className={`w-full text-left px-3 py-2 rounded-lg text-sm flex justify-between gap-2 transition-colors disabled:opacity-40 disabled:cursor-default ${section === t.key
+                          ? 'bg-indigo-50 dark:bg-indigo-900/30 font-medium' : 'enabled:hover:bg-gray-100/70 dark:enabled:hover:bg-gray-800/50'}`}>
+                        <span>
+                          <span className="block">{t.title}</span>
+                          <span className="block text-xs opacity-50 font-normal">{t.code}</span>
+                        </span>
+                        {n > 0 && <span className="text-xs self-center text-amber-700 dark:text-amber-300">✎ {n}</span>}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </aside>
+
+            <div className="col-span-12 md:col-span-9">
           {/* État et registre */}
           <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
             <div role="radiogroup" aria-label="Suivi des notes" className="inline-flex p-1 rounded-xl bg-gray-100 dark:bg-gray-800">
@@ -176,20 +204,6 @@ export default function MesNotes({ onOuvrir, onChangement }) {
               </select>
             )}
           </div>
-
-          {/* Tableaux */}
-          {sections.length > 1 && (
-            <div className="flex flex-wrap gap-2 mb-3" aria-label="Tableaux">
-              <button type="button" onClick={() => setSection('')} className={pastille(!section)}>
-                Tous les tableaux{nb(apresAnnee.length, !section)}
-              </button>
-              {sections.map((s) => (
-                <button key={s} type="button" onClick={() => setSection(section === s ? '' : s)} className={pastille(section === s)}>
-                  {SECTION[s]?.title ?? s}{nb(comptesSection.get(s), section === s)}
-                </button>
-              ))}
-            </div>
-          )}
 
           <ChampRecherche valeur={recherche} onChange={setRecherche} resultats={affichees.length} total={parEtat(toutes, etat).length}
             placeholder="Rechercher dans vos notes, un tableau, un contrat, un prestataire…" />
@@ -257,6 +271,8 @@ export default function MesNotes({ onOuvrir, onChangement }) {
               </section>
             ))
           )}
+            </div>
+          </div>
         </>
       )}
     </div>

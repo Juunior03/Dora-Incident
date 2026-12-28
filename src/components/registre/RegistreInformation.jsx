@@ -5,7 +5,7 @@ import { supabase } from '../../supabaseClient';
 import { SECTIONS } from './registreConfig';
 import { messageErreur } from './erreursBase';
 import { champParCode, codeColonne, codesColonnes, libelleColonne } from './libellesRegistre';
-import { chargerNotes, chargerTout, compterNotesATraiter, filtrerParRecherche, renommerNote } from './donnees';
+import { chargerNotes, chargerTout, compterMesNotesParSection, compterNotesATraiter, filtrerParRecherche, renommerNote } from './donnees';
 import NotePersonnelle from './NotePersonnelle';
 import ChampRecherche from './ChampRecherche';
 import { amenerAuFormulaire, montrerLigne } from './defilement';
@@ -499,11 +499,14 @@ function EditeurSection({ annee, section, lectureSeule, onChangement, anomalie, 
           {edition.original && (
             <NotePersonnelle key={cleLigne(edition.original)} annee={annee} section={section.key} ligne={cleLigne(edition.original)}
               texte={notes.get(cleLigne(edition.original))}
-              onChange={(texte) => setNotes((n) => {
-                const copie = new Map(n);
-                if (texte) copie.set(cleLigne(edition.original), texte); else copie.delete(cleLigne(edition.original));
-                return copie;
-              })} />
+              onChange={(texte) => {
+                setNotes((n) => {
+                  const copie = new Map(n);
+                  if (texte) copie.set(cleLigne(edition.original), texte); else copie.delete(cleLigne(edition.original));
+                  return copie;
+                });
+                onChangement(); // repère des tableaux annotés dans le panneau de gauche
+              }} />
           )}
           <div className="mt-4 flex justify-end gap-2">
             <button onClick={() => { setLigneAMontrer(edition.original ? cleLigne(edition.original) : null); setEdition(null); setErreur(''); }} className="px-4 py-2 rounded-lg bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 transition-colors">
@@ -673,6 +676,7 @@ export default function RegistreInformation({ roleRegistre }) {
   };
   const [compteurs, setCompteurs] = useState({});
   const [enAttente, setEnAttente] = useState({});
+  const [notesParSection, setNotesParSection] = useState(new Map()); // mes notes par tableau de l'année
   const [anomalieCible, setAnomalieCible] = useState(null);
   const courante = annees?.find((a) => a.annee === annee);
   const cloture = courante?.statut === 'cloture';
@@ -723,13 +727,15 @@ export default function RegistreInformation({ roleRegistre }) {
 
   const chargerCompteurs = useCallback(async () => {
     if (!annee) return;
-    const [resultats, attente] = await Promise.all([
+    const [resultats, attente, mesNotes] = await Promise.all([
       Promise.all(SECTIONS.map((s) => supabase.from(s.table).select('*', { count: 'exact', head: true }).eq('annee', annee))),
       Promise.all(SECTIONS.map((s) => supabase.from('ri_import_rejets').select('*', { count: 'exact', head: true })
         .eq('annee', annee).eq('section', s.key))),
+      compterMesNotesParSection(annee),
     ]);
     setCompteurs(Object.fromEntries(SECTIONS.map((s, i) => [s.key, resultats[i].count ?? null])));
     setEnAttente(Object.fromEntries(SECTIONS.map((s, i) => [s.key, attente[i].error ? 0 : attente[i].count ?? 0])));
+    setNotesParSection(mesNotes);
   }, [annee]);
 
   useEffect(() => {
@@ -853,6 +859,12 @@ export default function RegistreInformation({ roleRegistre }) {
                     {enAttente[s.key] > 0 && (
                       <span className="block whitespace-nowrap text-orange-700 dark:text-orange-300" title="Lignes importées en attente de correction">
                         {enAttente[s.key]} en attente
+                      </span>
+                    )}
+                    {notesParSection.get(s.key) && (
+                      <span className="block whitespace-nowrap text-amber-700 dark:text-amber-300"
+                        title={`Vos notes personnelles : ${notesParSection.get(s.key).total}${notesParSection.get(s.key).aTraiter ? `, dont ${notesParSection.get(s.key).aTraiter} à traiter` : ', toutes traitées'}`}>
+                        ✎ {notesParSection.get(s.key).total}
                       </span>
                     )}
                   </span>
