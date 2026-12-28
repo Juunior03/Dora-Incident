@@ -108,6 +108,17 @@ select * from (values
      and (select relrowsecurity from pg_class where oid = to_regclass('public.registre_notes'))
      and (select count(*) from pg_policies where tablename = 'registre_notes') = 1
      and exists (select 1 from pg_policies where tablename = 'registre_notes' and qual like '%auth.uid()%')),
+  ('Signataires (réception) rattachés automatiquement aux nouveaux contrats',
+     (select count(*) from pg_trigger where not tgisinternal and tgname = 'signataire_par_defaut'
+        and tgrelid = 'public.ri_contrats'::regclass)::text || ' déclencheur',
+     '1 déclencheur',
+     (select count(*) from pg_trigger where not tgisinternal and tgname = 'signataire_par_defaut'
+        and tgrelid = 'public.ri_contrats'::regclass) = 1),
+  ('info : contrats sans signataire (registres ouverts)',
+     (select count(*) from public.ri_contrats c join public.registre_annees a on a.annee = c.annee and a.statut = 'ouvert'
+       where not exists (select 1 from public.ri_signataires_reception s where s.annee = c.annee and s.reference_contrat = c.reference))::text,
+     '0 (sinon : entité qui tient le registre absente du périmètre)',
+     true),
   ('info : comptes hors domaine @actionlogement.fr',
      coalesce((select string_agg(email, ', ') from public.users where lower(email) !~ '@actionlogement\.fr$'), 'aucun'), 'aucun (sinon à supprimer)',
      true),
