@@ -63,7 +63,7 @@ export function reporterJourOuvre(echeance) {
 // Un mois calendaire plus tard (31 janvier -> 28 ou 29 février)
 export function plusUnMois(d) {
   if (!d) return null;
-  const r = new Date(d.getTime());
+  const r = new Date(d);
   const jour = r.getDate();
   r.setDate(1);
   r.setMonth(r.getMonth() + 1);
@@ -154,7 +154,8 @@ export function echeancier(reports, maintenant = new Date(), reportJourOuvre = '
       etat = 'indetermine';
     } else {
       const reste = e.echeance - maintenant;
-      etat = reste < 0 ? 'depasse' : reste <= SEUIL_URGENCE_MS ? 'proche' : 'a_venir';
+      if (reste < 0) etat = 'depasse';
+      else etat = reste <= SEUIL_URGENCE_MS ? 'proche' : 'a_venir';
     }
     return { ...e, transmisLe, etat };
   });
@@ -176,6 +177,8 @@ export function formaterReste(echeance, maintenant = new Date()) {
   const j = Math.floor(abs / (24 * HEURE));
   const h = Math.floor((abs % (24 * HEURE)) / HEURE);
   const m = Math.floor((abs % HEURE) / 60000);
-  const duree = j > 0 ? `${j} j ${h} h` : h > 0 ? `${h} h ${String(m).padStart(2, '0')}` : `${m} min`;
+  let duree = `${m} min`;
+  if (j > 0) duree = `${j} j ${h} h`;
+  else if (h > 0) duree = `${h} h ${String(m).padStart(2, '0')}`;
   return ms >= 0 ? `dans ${duree}` : `dépassée depuis ${duree}`;
 }

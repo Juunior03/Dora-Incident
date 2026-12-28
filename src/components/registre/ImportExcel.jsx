@@ -17,6 +17,11 @@ const LIBELLES = {
   definitions: ['B_99.01', 'Définitions internes'],
 };
 
+const libelleImport = (total, aCorriger) => {
+  const detail = aCorriger ? ` (dont ${aCorriger} à corriger)` : '';
+  return `Importer ${total} ligne(s)${detail}`;
+};
+
 export default function ImportExcel({ annee, lectureSeule, onTermine, onOuvrirRapport }) {
   const [fichier, setFichier] = useState(null);
   const [analyse, setAnalyse] = useState(null);
@@ -147,7 +152,7 @@ export default function ImportExcel({ annee, lectureSeule, onTermine, onOuvrirRa
             <div className="mt-4 flex justify-end">
               <button onClick={importer} disabled={etat === 'import'}
                 className="px-4 py-2 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 transition-colors disabled:opacity-50">
-                {etat === 'import' ? `Import en cours… ${etape}` : `Importer ${total} ligne(s)${totalEnAttente ? ` (dont ${totalEnAttente} à corriger)` : ''}`}
+                {etat === 'import' ? `Import en cours… ${etape}` : libelleImport(total, totalEnAttente)}
               </button>
             </div>
           )}

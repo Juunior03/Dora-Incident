@@ -41,7 +41,10 @@ const code = (prefixe, table, valeur) =>
   (valeur === null || valeur === undefined || table[valeur] === undefined ? '' : `eba_${prefixe}:${table[valeur]}`);
 const pays = (p) => (p ? `eba_GA:${p}` : '');
 const devise = (d) => (d ? `eba_CU:${d}` : '');
-const ouiNon = (b) => (b === null || b === undefined ? '' : `eba_BT:${b ? 'x28' : 'x29'}`);
+const ouiNon = (b) => {
+  if (b === null || b === undefined) return '';
+  return b ? 'eba_BT:x28' : 'eba_BT:x29';
+};
 const service = (s) => (s ? `eba_TA:${s}` : '');
 // « FR_VAT » -> VAT ; « LEI » -> LEI
 const typeCode = (t) => {
@@ -87,7 +90,12 @@ export function construireTableaux(donnees, { dateCommunication }) {
   } = donnees;
   const presta = Object.fromEntries(prestataires.map((p) => [p.id, p]));
   const lei = new Set(entites.map((e) => e.lei));
-  const estIntragroupe = (p) => p && p.type_code === 'LEI' && lei.has(p.code);
+  const estIntragroupe = (p) => p?.type_code === 'LEI' && lei.has(p.code);
+  // Réintégration : « Not applicable » (eba_ZZ:x0) pour un prestataire intra-groupe sans valeur saisie
+  const reintegration = (r, p) => {
+    if (r.reintegration) return code('ZZ', REINTEGRATION, r.reintegration);
+    return estIntragroupe(p) ? 'eba_ZZ:x0' : '';
+  };
 
   const t = {};
 
@@ -191,7 +199,7 @@ export function construireTableaux(donnees, { dateCommunication }) {
       '0060': code('ZZ', RAISON_SUBSTITUABILITE, r.raison_non_substituable),
       '0070': r.date_dernier_audit, '0080': ouiNon(r.plan_sortie),
       // Réintégration : « Not applicable » (eba_ZZ:x0) pour un prestataire intra-groupe
-      '0090': r.reintegration ? code('ZZ', REINTEGRATION, r.reintegration) : (estIntragroupe(p) ? 'eba_ZZ:x0' : ''),
+      '0090': reintegration(r, p),
       '0100': code('ZZ', FAIBLE_MOYEN_ELEVE_NR, r.incidence_cessation),
       '0110': code('BT', AUTRES_PRESTATAIRES, r.autres_prestataires), '0120': r.autre_prestataire_info,
     };

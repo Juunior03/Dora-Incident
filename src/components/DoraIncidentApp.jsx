@@ -94,7 +94,7 @@ const RECLASSEMENT = 'major_incident_reclassified_as_non-major';
         // elle-même) et 1.3b (clé code, prestataire tiers déclarant pour une entité). Le LEI saisi est
         // donc transmis dans la clé LEI, comme dans l'exemple officiel de la Banque de France.
         const code = typeof submittingEntity.code === 'string' ? submittingEntity.code.trim() : '';
-        if (/^[A-Z0-9]{18}[0-9]{2}$/.test(code) && !submittingEntity.LEI) {
+        if (/^[A-Z0-9]{18}\d{2}$/.test(code) && !submittingEntity.LEI) {
           submittingEntity.LEI = code;
           delete submittingEntity.code;
         }
@@ -896,9 +896,9 @@ const RECLASSEMENT = 'major_incident_reclassified_as_non-major';
       // (règlement d'exécution 2025/302, annexe II)
       const actifs = report.impactAssessment?.affectedAssets;
       if (actifs?.numbersActualEstimate?.some(v => /^(actual_figures|estimates)_for_transactions_affected$/.test(v))) {
-        if (!(Number(actifs.affectedTransactions?.number) > 0)) errors.push("Number of affected transactions is required when transactions have been affected");
-        if (!(Number(actifs.affectedTransactions?.percentage) > 0)) errors.push("Percentage of affected transactions is required when transactions have been affected");
-        if (!(Number(actifs.valueOfAffectedTransactions) > 0)) errors.push("Value of affected transactions is required when transactions have been affected");
+        if (!estStrictementPositif(actifs.affectedTransactions?.number)) errors.push("Number of affected transactions is required when transactions have been affected");
+        if (!estStrictementPositif(actifs.affectedTransactions?.percentage)) errors.push("Percentage of affected transactions is required when transactions have been affected");
+        if (!estStrictementPositif(actifs.valueOfAffectedTransactions)) errors.push("Value of affected transactions is required when transactions have been affected");
       }
     }
 
@@ -1049,13 +1049,13 @@ const RECLASSEMENT = 'major_incident_reclassified_as_non-major';
       }
 
       // Causes additionnelles : exigées pour les causes détaillées 2.a, 2.c, 2.d et 2.g (guide ACPR, règlement 2025/302)
-      const causesAvecPrecision = [
+      const causesAvecPrecision = new Set([
         'process_failure_insufficient_monitoring_or_failure_of_monitoring_and_control',
         'process_failure_ICT_risk_management_process_failure',
         'process_failure_insufficient_or_failure_of_ict_operations_and_ict_security_operations',
         'process_failure_inadequate_ict_systems_acquisition_development_and_maintenance',
-      ];
-      if (report.incident?.rootCausesDetailedClassification?.some(c => causesAvecPrecision.includes(c))
+      ]);
+      if (report.incident?.rootCausesDetailedClassification?.some(c => causesAvecPrecision.has(c))
           && !report.incident?.rootCausesAdditionalClassification?.length) {
         errors.push("Additional classification of root causes is required for the selected detailed root causes (monitoring, ICT risk management, ICT operations, ICT systems acquisition) for final reports");
       }
@@ -1091,7 +1091,7 @@ const RECLASSEMENT = 'major_incident_reclassified_as_non-major';
       }
     }
 
-    const LEI_VALIDE = /^[A-Z0-9]{18}[0-9]{2}$/;
+    const LEI_VALIDE = /^[A-Z0-9]{18}\d{2}$/;
 
     // Valide le format d'un email
     function isValidEmail(email) {
@@ -1399,7 +1399,7 @@ const RECLASSEMENT = 'major_incident_reclassified_as_non-major';
         // Relecture (validateur, auditeur, rapport déjà validé) : aucune action de modification proposée
         const actuelLib = SECTIONS_RAPPORT[rangRapport(actuel)].libelle.toLowerCase();
         return (
-          <div className={`mb-4 p-3 rounded-lg text-sm ${manquants.length ? 'bg-orange-50 dark:bg-orange-900/30 text-orange-900 dark:text-orange-100' : type === actuel ? 'bg-indigo-50 dark:bg-indigo-900/30 text-indigo-900 dark:text-indigo-100' : 'bg-gray-100 dark:bg-gray-800'}`}>
+          <div className={`mb-4 p-3 rounded-lg text-sm ${couleurSectionRelue(manquants.length > 0, type === actuel)}`}>
             <strong>{type === actuel ? `${section.libelle} : informations de ce rapport` : `Données reprises ${section.du}`}</strong>
             <span> (lecture seule).</span>
             {manquants.length > 0 && (
@@ -1513,6 +1513,37 @@ const RECLASSEMENT = 'major_incident_reclassified_as_non-major';
       disabled: PropTypes.bool
     };
 
+// Rôles et statuts en lecture seule : auditeurs toujours ; validateurs (ils approuvent sans modifier) ;
+// rapports validés, figés pour tous
+function isFieldDisabled(role, status) {
+  if (role === 'auditeur') {
+    return true;
+  }
+  return status === 'validated' || role === 'validateur';
+}
+
+const estStrictementPositif = (v) => Number(v) > 0;
+const adresseRapport = (id) => (id ? `rapport/${id}` : 'rapport');
+const ETAPES_NOMMEES = { 0: 'Identity', 1: 'Contacts' };
+
+// Liste « - élément » limitée à max lignes, « … » s'il y en a davantage
+function listeAPuces(elements, max) {
+  const lignes = elements.slice(0, max).map((m) => `- ${m}`).join('\n');
+  return elements.length > max ? `${lignes}\n…` : lignes;
+}
+
+// Fond du bandeau d'une section relue : orange s'il manque des informations, indigo pour le rapport courant
+function couleurSectionRelue(incomplete, courante) {
+  if (incomplete) return 'bg-orange-50 dark:bg-orange-900/30 text-orange-900 dark:text-orange-100';
+  return courante ? 'bg-indigo-50 dark:bg-indigo-900/30 text-indigo-900 dark:text-indigo-100' : 'bg-gray-100 dark:bg-gray-800';
+}
+
+// Marque d'une pastille de section : « (en cours) » pour le rapport courant, 🔒 pour une section verrouillée
+function marqueSection(courante, verrouillee, lectureSeule) {
+  if (courante) return lectureSeule ? '' : ' (en cours)';
+  return verrouillee && !lectureSeule ? ' 🔒' : '';
+}
+
 export default function DoraIncidentApp() {
   const { user, role, roleRegistre, signOut, loading: chargementSession } = useAuth();
   const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
@@ -1554,7 +1585,7 @@ export default function DoraIncidentApp() {
     if (vue === 'registre' && !roleRegistre) return terminer('dashboard');
     if (vue !== 'report') return terminer(null);
     if (id) {
-      loadReportIntoDraft(id).then((charge) => terminer(charge ? null : 'dashboard'));
+      void loadReportIntoDraft(id).then((charge) => terminer(charge ? null : 'dashboard'));
     } else {
       // Nouveau rapport pour un saisisseur (un brouillon jamais enregistré ne survit pas au rafraîchissement)
       terminer(role === 'saisisseur' ? 'report' : 'dashboard');
@@ -1562,7 +1593,7 @@ export default function DoraIncidentApp() {
   }, [chargementSession, user, role, roleRegistre]);
   useEffect(() => {
     if (!restaurationFaite.current) return;
-    const cible = view === 'report' ? (draft.id ? `rapport/${draft.id}` : 'rapport') : ADRESSE_DES_VUES[view] ?? 'dashboard';
+    const cible = view === 'report' ? adresseRapport(draft.id) : ADRESSE_DES_VUES[view] ?? 'dashboard';
     const actuelle = globalThis.location.hash.replace(/^#/, '');
     // Registre et Paramètres gèrent eux-mêmes leur section (#registre/<section>, #parametres/<rubrique>)
     if ((view === 'registre' && actuelle.split('/')[0] === 'registre') || (view === 'settings' && actuelle.split('/')[0] === 'parametres')) return;
@@ -1636,7 +1667,11 @@ export default function DoraIncidentApp() {
     let retrait;
     const t = setInterval(() => {
       const el = document.querySelector(`[data-champ="${cible.champ}"]`);
-      if (!el) { if (++essais > 40) clearInterval(t); return; }
+      if (!el) {
+        essais += 1;
+        if (essais > 40) clearInterval(t);
+        return;
+      }
       // Section d'un rapport précédent verrouillée : on l'ouvre (sauf en relecture), puis on réessaie
       const section = el.closest('[id^="section-"]');
       if (el.closest('fieldset')?.disabled && section && !lectureSeuleRapport) {
@@ -1774,23 +1809,13 @@ export default function DoraIncidentApp() {
       }
   };
 
-    // Fonction déclarée (et non constante) : utilisée plus haut dans le composant
-    function isFieldDisabled(role, status) {
-      // Auditeurs : toujours en lecture seule
-      if (role === 'auditeur') {
-        return true;
-      }
-      // Validateurs : approuvent sans jamais modifier ; rapports validés : figés pour tous
-      return status === 'validated' || role === 'validateur';
-    }
-
     useEffect(() => {
       if (!user?.id || !role) return;
       async function loadReports() {
         const reportsFromSupabase = await fetchReportsFromSupabase();
         setReports(reportsFromSupabase);
       }
-      loadReports();
+      void loadReports();
     }, [user?.id, role]);
 
 
@@ -2042,7 +2067,7 @@ export default function DoraIncidentApp() {
         // Le validateur approuve sans modifier : un rapport incomplet est renvoyé au saisisseur
         const manquants = aValider ? validateReportFields(aValider) : [];
         if (manquants.length > 0) {
-          alert(`Ce rapport ne peut pas être validé : ${manquants.length} information(s) obligatoire(s) manquante(s) ou incorrecte(s).\n\n${manquants.slice(0, 10).map(m => `- ${m}`).join('\n')}${manquants.length > 10 ? '\n…' : ''}\n\nRenvoyez-le au saisisseur avec un commentaire pour qu'il le complète.`);
+          alert(`Ce rapport ne peut pas être validé : ${manquants.length} information(s) obligatoire(s) manquante(s) ou incorrecte(s).\n\n${listeAPuces(manquants, 10)}\n\nRenvoyez-le au saisisseur avec un commentaire pour qu'il le complète.`);
           return { ok: false, error: 'Rapport incomplet' };
         }
         const prec = aValider && rapportPrecedent(aValider, reports);
@@ -2239,7 +2264,7 @@ export default function DoraIncidentApp() {
       setDraft(prev => applySettingsToDraft(prev, normalized));
     }
 
-      loadUserSettings();
+      void loadUserSettings();
     }, [user]);
 
     function createMergedDraft(data) {
@@ -2488,7 +2513,7 @@ export default function DoraIncidentApp() {
                       className="w-full text-left px-4 py-2 bg-red-50 dark:bg-red-900/30 text-red-700 dark:text-red-300 text-sm hover:bg-red-100 transition-colors"
                     >
                       <div className="flex items-center">
-                        <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
                         </svg>
                         Sign out
@@ -2911,7 +2936,7 @@ export default function DoraIncidentApp() {
                       {sectionsAffichees.map((x, i) => (
                         <button key={x.type} type="button" onClick={() => allerASection(x.type)}
                           className={`px-3 py-1 rounded-full ${x.type === draft.incidentSubmission ? 'bg-indigo-600 text-white' : 'bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700'}`}>
-                          {i + 1}. {x.libelle}{x.type === draft.incidentSubmission ? (lectureSeuleRapport ? '' : ' (en cours)') : sectionVerrouillee(x.type) && !lectureSeuleRapport ? ' 🔒' : ''}{manquantsSection(x.type).length > 0 ? ' ⚠️' : ''}{modifieesSection(x.type) > 0 ? ` · ✏️ ${modifieesSection(x.type)}` : ''}
+                          {i + 1}. {x.libelle}{marqueSection(x.type === draft.incidentSubmission, sectionVerrouillee(x.type), lectureSeuleRapport)}{manquantsSection(x.type).length > 0 ? ' ⚠️' : ''}{modifieesSection(x.type) > 0 ? ` · ✏️ ${modifieesSection(x.type)}` : ''}
                         </button>
                       ))}
                     </nav>
@@ -4168,7 +4193,7 @@ export default function DoraIncidentApp() {
                             <ul className="mt-2 text-sm text-red-700 dark:text-red-400 list-disc pl-4">
                               {Array.isArray(errors) && errors.map((e) => {
                                 const info = champDeLErreur(e, draft);
-                                const section = info?.etape === 0 ? 'Identity' : info?.etape === 1 ? 'Contacts' : null;
+                                const section = ETAPES_NOMMEES[info?.etape] ?? null;
                                 return (
                                   <li key={e}>
                                     {info ? (
@@ -4280,7 +4305,7 @@ export default function DoraIncidentApp() {
                                   className="w-full p-2 pl-10 rounded-full border dark:border-gray-600 bg-white dark:bg-gray-800"
                                 />
                                 <div className="absolute left-3 top-2.5 text-gray-400">
-                                  <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                  <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
                                   </svg>
                                 </div>
@@ -4289,7 +4314,7 @@ export default function DoraIncidentApp() {
                                 onClick={() => setFilters({...filters, showFilters: !filters.showFilters})}
                                 className="px-4 py-2 rounded-full bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 transition-colors flex items-center gap-2"
                               >
-                                <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
                                 </svg>
                                 Filtres
@@ -4492,7 +4517,7 @@ export default function DoraIncidentApp() {
                                                       onClick={() => {
                                                         const comment = prompt('Ajouter un commentaire:');
                                                         if (comment !== null) {
-                                                          addComment(r.id, comment);
+                                                          void addComment(r.id, comment);
                                                         }
                                                       }}
                                                       className="px-3 py-2 rounded-lg bg-yellow-600 text-white text-sm"
@@ -4525,7 +4550,7 @@ export default function DoraIncidentApp() {
                                                         <button
                                                           onClick={() => {
                                                             if (globalThis.confirm("Reclasser l'incident en incident non majeur ?\n\nLe rapport de reclassement reprend les informations déjà transmises et clôt l'incident : aucun rapport intermédiaire ou final ne pourra suivre.")) {
-                                                              continueReport(r.id, RECLASSEMENT);
+                                                              void continueReport(r.id, RECLASSEMENT);
                                                             }
                                                           }}
                                                           className="px-3 py-2 rounded-lg bg-amber-600 text-white text-sm"

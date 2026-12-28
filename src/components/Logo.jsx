@@ -8,7 +8,7 @@ const CIEL = 'fill-[#7DB3DF]';
 // surFondSombre : version claire quel que soit le thème (page de connexion, toujours sombre)
 export default function Logo({ className = '', surFondSombre = false }) {
   const MARINE = surFondSombre ? 'fill-[#E6EEF8]' : 'fill-[#1B3A6B] dark:fill-[#E6EEF8]';
-  const masque = `logo-${useId().replace(/:/g, '')}`;
+  const masque = `logo-${useId().replaceAll(':', '')}`;
   return (
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="288 140 448 418" role="img" aria-label="DORA" className={className}>
       <mask id={masque}>

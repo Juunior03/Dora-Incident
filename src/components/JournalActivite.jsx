@@ -74,7 +74,7 @@ export default function JournalActivite() {
 
   useEffect(() => {
     let annule = false;
-    (async () => {
+    const charger = async () => {
       setEtat('chargement');
       let q = supabase.from('journal_activite').select('*').order('cree_le', { ascending: false }).limit(2000);
       if (Number(periode) > 0) q = q.gte('cree_le', new Date(Date.now() - Number(periode) * 86400000).toISOString());
@@ -89,7 +89,12 @@ export default function JournalActivite() {
       setEntrees(data ?? []);
       setEtat('pret');
       setNb(PAR_PAGE);
-    })();
+    };
+    charger().catch((e) => {
+      if (annule) return;
+      setErreur(messageTechnique(e));
+      setEtat('erreur');
+    });
     return () => { annule = true; };
   }, [periode]);
 

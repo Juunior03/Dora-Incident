@@ -22,7 +22,9 @@ const ResetPasswordPage = () => {
          setError("Lien invalide ou expiré. Veuillez demander une nouvelle réinitialisation.");
       }
     };
-    checkUser();
+    checkUser().catch(() => {
+      setError("Lien invalide ou expiré. Veuillez demander une nouvelle réinitialisation.");
+    });
   }, []);
 
   const handlePasswordReset = async (e) => {

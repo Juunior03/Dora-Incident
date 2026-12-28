@@ -8,10 +8,10 @@ const LEI = /^[A-Z0-9]{18}\d{2}$/;
 const DUREE = /^\d{1,3}:(?:[01]\d|2[0-3]):[0-5]\d$/;
 const CODE_ACPR = /^\d{4}[IM]\d{7}$/;
 
-const CRITERES_SECONDAIRES = [
+const CRITERES_SECONDAIRES = new Set([
   'clients_financial_counterparts_and_transactions_affected', 'geographical_spread', 'data_losses',
   'economic_impact', 'reputational_impact', 'duration_and_service_downtime',
-];
+]);
 // Cause générale -> préfixe attendu des causes détaillées
 const PREFIXES_CAUSES = {
   malicious_actions: 'malicious_actions_', process_failure: 'process_failure_',
@@ -68,7 +68,7 @@ export function controlesAcpr(rapport) {
   // Classification : un incident est majeur s'il touche des services critiques et remplit au moins
   // deux autres critères (ou s'il s'agit d'un accès malveillant ayant entraîné des pertes de données)
   const criteres = (inc.classificationTypes ?? []).map((c) => c.classificationCriterion);
-  const secondaires = criteres.filter((c) => CRITERES_SECONDAIRES.includes(c)).length;
+  const secondaires = criteres.filter((c) => CRITERES_SECONDAIRES.has(c)).length;
   const malveillant = (inc.incidentType?.incidentClassification ?? []).includes('cybersecurity-related');
   if (criteres.length && (!criteres.includes('critical_services_affected')
     || (secondaires < 2 && !(malveillant && criteres.includes('data_losses'))))) {

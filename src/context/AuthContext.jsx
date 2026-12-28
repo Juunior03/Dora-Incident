@@ -30,7 +30,7 @@ export const AuthProvider = ({ children }) => {
         setLoading(false); // S'assurer que loading passe à false
       }
     };
-    checkSession();
+    void checkSession(); // erreurs déjà traitées dans la fonction
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       (event, session) => {
         setUser(session?.user ?? null);
@@ -76,7 +76,7 @@ export const AuthProvider = ({ children }) => {
         }
       }
     };
-    loadRole();
+    void loadRole(); // erreurs déjà traitées dans la fonction
     return () => { cancelled = true; };
   }, [userId]);
 

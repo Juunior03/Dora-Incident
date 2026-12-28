@@ -28,7 +28,7 @@ function defilerVers(cible) {
   animation = requestAnimationFrame(pas);
 }
 
-const hauteurEntete = () => parseInt(getComputedStyle(document.documentElement).getPropertyValue('--entete'), 10) || 80;
+const hauteurEntete = () => Number.parseInt(getComputedStyle(document.documentElement).getPropertyValue('--entete'), 10) || 80;
 
 /** Amène le formulaire sous l'en-tête fixe et place le curseur dans son premier champ modifiable */
 export function amenerAuFormulaire(el) {

@@ -14,11 +14,28 @@ const cleLigne = (section, ligne) => section.pk.map((c) => ligne[c]).join('|');
 const date = (v) => new Date(v).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
 const ETATS = [['a_traiter', 'À traiter'], ['traitees', 'Traitées'], ['', 'Toutes']];
 const nombreNotes = (n) => `${n} note${n > 1 ? 's' : ''}`;
+const dansLeRegistre = (annee) => (annee ? ` dans le registre ${annee}` : '');
+// Note retenue par le filtre d'état : à traiter, traitées, ou toutes ('')
+function correspondEtat(note, etat) {
+  if (etat === 'a_traiter') return !note.traitee;
+  if (etat === 'traitees') return note.traitee;
+  return true;
+}
 
 // Filtres conservés pendant la session (retour depuis une note ouverte)
 const CLE_FILTRES = 'dora-mes-notes-filtres';
+// Seules des valeurs connues sont conservées et relues : un contenu altéré du stockage est ignoré
+const ETATS_CONNUS = new Set(ETATS.map(([e]) => e));
+function filtresValides(f) {
+  const valide = {};
+  if (typeof f?.etat === 'string' && ETATS_CONNUS.has(f.etat)) valide.etat = f.etat;
+  if (typeof f?.annee === 'string' && /^(\d{4})?$/.test(f.annee)) valide.annee = f.annee;
+  if (typeof f?.section === 'string' && (f.section === '' || Object.hasOwn(SECTION, f.section))) valide.section = f.section;
+  if (typeof f?.recherche === 'string') valide.recherche = f.recherche.slice(0, 200);
+  return valide;
+}
 function lireFiltres() {
-  try { return JSON.parse(sessionStorage.getItem(CLE_FILTRES) ?? '{}'); } catch { return {}; }
+  try { return filtresValides(JSON.parse(sessionStorage.getItem(CLE_FILTRES) ?? '{}')); } catch { return {}; }
 }
 
 // Libellé lisible des lignes annotées : lignes des tableaux concernés et des tableaux qu'ils citent
@@ -82,7 +99,9 @@ export default function MesNotes({ onOuvrir, onChangement }) {
   const [section, setSection] = useState(initial.section ?? '');
   const [recherche, setRecherche] = useState(initial.recherche ?? '');
   useEffect(() => {
-    try { sessionStorage.setItem(CLE_FILTRES, JSON.stringify({ etat, annee, section, recherche })); } catch { /* stockage indisponible */ }
+    try {
+      sessionStorage.setItem(CLE_FILTRES, JSON.stringify(filtresValides({ etat, annee: String(annee), section, recherche })));
+    } catch { /* stockage indisponible */ }
   }, [etat, annee, section, recherche]);
 
   const charger = useCallback(async () => {
@@ -105,7 +124,7 @@ export default function MesNotes({ onOuvrir, onChangement }) {
   const toutes = notes || [];
   const textes = (n) => [n.texte, SECTION[n.section]?.title, libelles.get(n.id), `registre ${n.annee}`];
   const apresRecherche = filtrerParRecherche(toutes, recherche, textes);
-  const parEtat = (liste, e) => liste.filter((n) => (e === 'a_traiter' ? !n.traitee : e === 'traitees' ? n.traitee : true));
+  const parEtat = (liste, e) => liste.filter((n) => correspondEtat(n, e));
   const comptesEtat = Object.fromEntries(ETATS.map(([e]) => [e, parEtat(apresRecherche, e).length]));
   const apresEtat = parEtat(apresRecherche, etat);
   const annees = [...new Set(toutes.map((n) => n.annee))].sort((a, b) => b - a);
@@ -151,129 +170,127 @@ export default function MesNotes({ onOuvrir, onChangement }) {
           « ＋ Note personnelle » en bas du formulaire.
         </p>
       ) : (
-        <>
-          <div className="grid grid-cols-12 gap-6">
-            {/* Tableaux du registre, comme le panneau de gauche d'un registre */}
-            <aside className="col-span-12 md:col-span-3" aria-label="Tableaux">
-              <p className="text-xs font-semibold uppercase tracking-wide opacity-60 mb-2">Tableaux</p>
-              <ul className="list-none p-0 m-0 space-y-1">
-                <li>
-                  <button type="button" onClick={() => setSection('')}
-                    className={`w-full text-left px-3 py-2 rounded-lg text-sm flex justify-between gap-2 transition-colors ${!section
-                      ? 'bg-indigo-50 dark:bg-indigo-900/30 font-medium' : 'hover:bg-gray-100/70 dark:hover:bg-gray-800/50'}`}>
-                    <span>Tous les tableaux</span>
-                    <span className="text-xs self-center opacity-60">{apresAnnee.length}</span>
-                  </button>
-                </li>
-                {SECTIONS.map((t) => {
-                  const n = comptesSection.get(t.key) ?? 0;
+        <div className="grid grid-cols-12 gap-6">
+          {/* Tableaux du registre, comme le panneau de gauche d'un registre */}
+          <aside className="col-span-12 md:col-span-3" aria-label="Tableaux">
+            <p className="text-xs font-semibold uppercase tracking-wide opacity-60 mb-2">Tableaux</p>
+            <ul className="list-none p-0 m-0 space-y-1">
+              <li>
+                <button type="button" onClick={() => setSection('')}
+                  className={`w-full text-left px-3 py-2 rounded-lg text-sm flex justify-between gap-2 transition-colors ${!section
+                    ? 'bg-indigo-50 dark:bg-indigo-900/30 font-medium' : 'hover:bg-gray-100/70 dark:hover:bg-gray-800/50'}`}>
+                  <span>Tous les tableaux</span>
+                  <span className="text-xs self-center opacity-60">{apresAnnee.length}</span>
+                </button>
+              </li>
+              {SECTIONS.map((t) => {
+                const n = comptesSection.get(t.key) ?? 0;
+                return (
+                  <li key={t.key}>
+                    <button type="button" onClick={() => setSection(section === t.key ? '' : t.key)} disabled={!n && section !== t.key}
+                      className={`w-full text-left px-3 py-2 rounded-lg text-sm flex justify-between gap-2 transition-colors disabled:opacity-40 disabled:cursor-default ${section === t.key
+                        ? 'bg-indigo-50 dark:bg-indigo-900/30 font-medium' : 'enabled:hover:bg-gray-100/70 dark:enabled:hover:bg-gray-800/50'}`}>
+                      <span>
+                        <span className="block">{t.title}</span>
+                        <span className="block text-xs opacity-50 font-normal">{t.code}</span>
+                      </span>
+                      {n > 0 && <span className="text-xs self-center text-amber-700 dark:text-amber-300">✎ {n}</span>}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </aside>
+
+          <div className="col-span-12 md:col-span-9">
+        {/* État et registre */}
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+          <div role="radiogroup" aria-label="Suivi des notes" className="inline-flex p-1 rounded-xl bg-gray-100 dark:bg-gray-800">
+            {ETATS.map(([e, libelle]) => (
+              <button key={e || 'toutes'} type="button" role="radio" aria-checked={etat === e} onClick={() => setEtat(e)}
+                className={`px-3 py-1.5 rounded-lg text-sm transition-colors ${etat === e
+                  ? 'bg-white dark:bg-gray-700 shadow font-medium' : 'opacity-70 hover:opacity-100'}`}>
+                {libelle}{nb(comptesEtat[e], false)}
+              </button>
+            ))}
+          </div>
+          {annees.length > 1 && (
+            <select aria-label="Registre des notes" value={annee} onChange={(e) => { setAnnee(e.target.value); setSection(''); }}
+              className="px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-sm">
+              <option value="">Tous les registres</option>
+              {annees.map((a) => <option key={a} value={a}>Registre {a}</option>)}
+            </select>
+          )}
+        </div>
+
+        <ChampRecherche valeur={recherche} onChange={setRecherche} resultats={affichees.length} total={parEtat(toutes, etat).length}
+          placeholder="Rechercher dans vos notes, un tableau, un contrat, un prestataire…" />
+
+        {affichees.length === 0 ? (
+          <div className="p-4 rounded-lg bg-gray-50 dark:bg-gray-800 text-sm flex flex-wrap items-center justify-between gap-3">
+            <span>
+              {etat === 'a_traiter' && !recherche.trim() && !section
+                ? `Aucune note à traiter${dansLeRegistre(annee)} : tout est à jour.`
+                : 'Aucune note ne correspond à ces filtres.'}
+            </span>
+            <button type="button" onClick={reinitialiser} className="text-indigo-700 dark:text-indigo-300 hover:underline">Afficher toutes les notes</button>
+          </div>
+        ) : (
+          groupes.map(([a, liste]) => (
+            <section key={a} className="mb-5">
+              {(groupes.length > 1 || annees.length > 1) && (
+                <h3 className="text-xs font-semibold uppercase tracking-wide opacity-60 mb-2">Registre {a} · {nombreNotes(liste.length)}</h3>
+              )}
+              <ul className="list-none p-0 m-0 divide-y dark:divide-gray-700 rounded-xl border dark:border-gray-700">
+                {liste.map((n) => {
+                  const libelle = libelles.get(n.id);
+                  const supprimee = libelles.has(n.id) && libelle === null;
                   return (
-                    <li key={t.key}>
-                      <button type="button" onClick={() => setSection(section === t.key ? '' : t.key)} disabled={!n && section !== t.key}
-                        className={`w-full text-left px-3 py-2 rounded-lg text-sm flex justify-between gap-2 transition-colors disabled:opacity-40 disabled:cursor-default ${section === t.key
-                          ? 'bg-indigo-50 dark:bg-indigo-900/30 font-medium' : 'enabled:hover:bg-gray-100/70 dark:enabled:hover:bg-gray-800/50'}`}>
-                        <span>
-                          <span className="block">{t.title}</span>
-                          <span className="block text-xs opacity-50 font-normal">{t.code}</span>
-                        </span>
-                        {n > 0 && <span className="text-xs self-center text-amber-700 dark:text-amber-300">✎ {n}</span>}
+                    <li key={n.id} className={`flex items-start gap-4 px-5 py-4 transition-colors ${n.traitee ? 'bg-gray-50/70 dark:bg-gray-800/30' : ''}`}>
+                      <button type="button" onClick={() => basculer(n)} role="checkbox" aria-checked={n.traitee}
+                        aria-label={n.traitee ? 'Marquer à traiter' : 'Marquer comme traitée'}
+                        title={n.traitee ? 'Marquer à traiter' : 'Marquer comme traitée'}
+                        className={`mt-0.5 w-5 h-5 shrink-0 rounded-full border-2 flex items-center justify-center text-xs transition-colors ${n.traitee
+                          ? 'bg-green-600 border-green-600 text-white' : 'border-gray-300 dark:border-gray-500 hover:border-green-600'}`}>
+                        {n.traitee ? '✓' : ''}
                       </button>
+                      <div className="flex-1 min-w-0 flex flex-wrap gap-x-6 gap-y-2">
+                        <div className="w-60 shrink-0 text-sm">
+                          <span className="block font-medium">{SECTION[n.section]?.title ?? n.section}</span>
+                          <span className={`block text-xs mt-0.5 ${supprimee ? 'text-red-700 dark:text-red-300' : 'opacity-70'}`}>
+                            {supprimee ? 'Ligne supprimée du registre' : <Surligne texte={libelle ?? n.ligne} recherche={recherche} />}
+                          </span>
+                        </div>
+                        <p className={`flex-1 min-w-[14rem] text-sm whitespace-pre-line ${n.traitee ? 'opacity-60' : ''}`}>
+                          <Surligne texte={n.texte} recherche={recherche} />
+                        </p>
+                      </div>
+                      <div className="flex flex-col items-end gap-2 shrink-0">
+                        <span className="text-xs opacity-50">
+                          {n.traitee && n.traitee_le ? `Traitée le ${date(n.traitee_le)}` : `Modifiée le ${date(n.modifie_le)}`}
+                        </span>
+                        <span className="flex gap-2">
+                          {!supprimee && (
+                            <button type="button" onClick={() => onOuvrir(n)}
+                              className="px-3 py-1 rounded-lg text-xs bg-indigo-600 text-white hover:bg-indigo-700">
+                              Ouvrir
+                            </button>
+                          )}
+                          <button type="button" onClick={() => supprimer(n)}
+                            className="px-3 py-1 rounded-lg text-xs bg-red-50 dark:bg-red-900/30 text-red-700 dark:text-red-300 hover:bg-red-100">
+                            Supprimer
+                          </button>
+                        </span>
+                      </div>
                     </li>
                   );
                 })}
               </ul>
-            </aside>
-
-            <div className="col-span-12 md:col-span-9">
-          {/* État et registre */}
-          <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
-            <div role="radiogroup" aria-label="Suivi des notes" className="inline-flex p-1 rounded-xl bg-gray-100 dark:bg-gray-800">
-              {ETATS.map(([e, libelle]) => (
-                <button key={e || 'toutes'} type="button" role="radio" aria-checked={etat === e} onClick={() => setEtat(e)}
-                  className={`px-3 py-1.5 rounded-lg text-sm transition-colors ${etat === e
-                    ? 'bg-white dark:bg-gray-700 shadow font-medium' : 'opacity-70 hover:opacity-100'}`}>
-                  {libelle}{nb(comptesEtat[e], false)}
-                </button>
-              ))}
-            </div>
-            {annees.length > 1 && (
-              <select aria-label="Registre des notes" value={annee} onChange={(e) => { setAnnee(e.target.value); setSection(''); }}
-                className="px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-sm">
-                <option value="">Tous les registres</option>
-                {annees.map((a) => <option key={a} value={a}>Registre {a}</option>)}
-              </select>
-            )}
+            </section>
+          ))
+        )}
           </div>
-
-          <ChampRecherche valeur={recherche} onChange={setRecherche} resultats={affichees.length} total={parEtat(toutes, etat).length}
-            placeholder="Rechercher dans vos notes, un tableau, un contrat, un prestataire…" />
-
-          {affichees.length === 0 ? (
-            <div className="p-4 rounded-lg bg-gray-50 dark:bg-gray-800 text-sm flex flex-wrap items-center justify-between gap-3">
-              <span>
-                {etat === 'a_traiter' && !recherche.trim() && !section
-                  ? `Aucune note à traiter${annee ? ` dans le registre ${annee}` : ''} : tout est à jour.`
-                  : 'Aucune note ne correspond à ces filtres.'}
-              </span>
-              <button type="button" onClick={reinitialiser} className="text-indigo-700 dark:text-indigo-300 hover:underline">Afficher toutes les notes</button>
-            </div>
-          ) : (
-            groupes.map(([a, liste]) => (
-              <section key={a} className="mb-5">
-                {(groupes.length > 1 || annees.length > 1) && (
-                  <h3 className="text-xs font-semibold uppercase tracking-wide opacity-60 mb-2">Registre {a} · {nombreNotes(liste.length)}</h3>
-                )}
-                <ul className="list-none p-0 m-0 divide-y dark:divide-gray-700 rounded-xl border dark:border-gray-700">
-                  {liste.map((n) => {
-                    const libelle = libelles.get(n.id);
-                    const supprimee = libelles.has(n.id) && libelle === null;
-                    return (
-                      <li key={n.id} className={`flex items-start gap-4 px-5 py-4 transition-colors ${n.traitee ? 'bg-gray-50/70 dark:bg-gray-800/30' : ''}`}>
-                        <button type="button" onClick={() => basculer(n)} role="checkbox" aria-checked={n.traitee}
-                          aria-label={n.traitee ? 'Marquer à traiter' : 'Marquer comme traitée'}
-                          title={n.traitee ? 'Marquer à traiter' : 'Marquer comme traitée'}
-                          className={`mt-0.5 w-5 h-5 shrink-0 rounded-full border-2 flex items-center justify-center text-xs transition-colors ${n.traitee
-                            ? 'bg-green-600 border-green-600 text-white' : 'border-gray-300 dark:border-gray-500 hover:border-green-600'}`}>
-                          {n.traitee ? '✓' : ''}
-                        </button>
-                        <div className="flex-1 min-w-0 flex flex-wrap gap-x-6 gap-y-2">
-                          <div className="w-60 shrink-0 text-sm">
-                            <span className="block font-medium">{SECTION[n.section]?.title ?? n.section}</span>
-                            <span className={`block text-xs mt-0.5 ${supprimee ? 'text-red-700 dark:text-red-300' : 'opacity-70'}`}>
-                              {supprimee ? 'Ligne supprimée du registre' : <Surligne texte={libelle ?? n.ligne} recherche={recherche} />}
-                            </span>
-                          </div>
-                          <p className={`flex-1 min-w-[14rem] text-sm whitespace-pre-line ${n.traitee ? 'opacity-60' : ''}`}>
-                            <Surligne texte={n.texte} recherche={recherche} />
-                          </p>
-                        </div>
-                        <div className="flex flex-col items-end gap-2 shrink-0">
-                          <span className="text-xs opacity-50">
-                            {n.traitee && n.traitee_le ? `Traitée le ${date(n.traitee_le)}` : `Modifiée le ${date(n.modifie_le)}`}
-                          </span>
-                          <span className="flex gap-2">
-                            {!supprimee && (
-                              <button type="button" onClick={() => onOuvrir(n)}
-                                className="px-3 py-1 rounded-lg text-xs bg-indigo-600 text-white hover:bg-indigo-700">
-                                Ouvrir
-                              </button>
-                            )}
-                            <button type="button" onClick={() => supprimer(n)}
-                              className="px-3 py-1 rounded-lg text-xs bg-red-50 dark:bg-red-900/30 text-red-700 dark:text-red-300 hover:bg-red-100">
-                              Supprimer
-                            </button>
-                          </span>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </section>
-            ))
-          )}
-            </div>
-          </div>
-        </>
+        </div>
       )}
     </div>
   );

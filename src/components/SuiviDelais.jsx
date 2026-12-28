@@ -69,9 +69,18 @@ export default function SuiviDelais({ incidents }) {
   const retards = lignes.filter((l) => l.prochaine.etat === 'depasse').length;
   const proches = lignes.filter((l) => l.prochaine.etat === 'proche').length;
   const suivante = lignes.find((l) => l.prochaine.echeance && l.prochaine.etat !== 'depasse');
-  const couleur = retards ? 'bg-red-50 dark:bg-red-900/30 ring-1 ring-red-300 dark:ring-red-800'
-    : proches ? 'bg-orange-50 dark:bg-orange-900/30 ring-1 ring-orange-300 dark:ring-orange-800'
-      : 'bg-blue-50 dark:bg-blue-900/30';
+  let couleur = 'bg-blue-50 dark:bg-blue-900/30';
+  let chiffre = lignes.length;
+  if (retards) {
+    couleur = 'bg-red-50 dark:bg-red-900/30 ring-1 ring-red-300 dark:ring-red-800';
+    chiffre = `${retards} en retard`;
+  } else if (proches) {
+    couleur = 'bg-orange-50 dark:bg-orange-900/30 ring-1 ring-orange-300 dark:ring-orange-800';
+    chiffre = `${proches} < 4 h`;
+  }
+  let resume = 'Voir le détail';
+  if (lignes.length === 0) resume = 'Aucune en cours';
+  else if (suivante) resume = `Prochaine ${formaterReste(suivante.prochaine.echeance, maintenant)}`;
 
   return (
     <>
@@ -79,17 +88,15 @@ export default function SuiviDelais({ incidents }) {
         className={`p-4 rounded-lg text-left hover:brightness-95 transition ${couleur}`}>
         <div className="text-sm">Échéances de notification</div>
         <div className="text-2xl font-bold">
-          {retards > 0 ? `${retards} en retard` : proches > 0 ? `${proches} < 4 h` : lignes.length}
+          {chiffre}
         </div>
         <div className="text-xs opacity-70 mt-1 truncate">
-          {lignes.length === 0 ? 'Aucune en cours'
-            : suivante ? `Prochaine ${formaterReste(suivante.prochaine.echeance, maintenant)}`
-              : 'Voir le détail'}
+          {resume}
         </div>
       </button>
 
       {panneau && (
-        <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-label="Délais de notification">
+        <dialog open className="fixed inset-0 z-50 flex justify-end m-0 h-full max-h-none w-full max-w-none border-0 bg-transparent p-0 text-inherit" aria-modal="true" aria-label="Délais de notification">
           <button type="button" aria-label="Fermer" className="absolute inset-0 bg-black/30 cursor-default" onClick={() => setPanneau(false)} />
           <aside className="relative w-full max-w-md h-full overflow-y-auto bg-white dark:bg-gray-900 shadow-xl p-5">
             <div className="flex items-start justify-between gap-4 mb-4">
@@ -112,7 +119,7 @@ export default function SuiviDelais({ incidents }) {
 
             <ExplicationDelais />
           </aside>
-        </div>
+        </dialog>
       )}
     </>
   );

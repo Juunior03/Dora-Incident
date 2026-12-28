@@ -41,7 +41,8 @@ export async function chargerAnnuaire() {
     if (error) return { data: null, error };
     lignes = lignes.concat(data || []);
     if (!data || data.length < 1000) {
-      return { data: lignes.sort((a, b) => a.nom_latin.localeCompare(b.nom_latin, 'fr')), error: null };
+      lignes.sort((a, b) => a.nom_latin.localeCompare(b.nom_latin, 'fr'));
+      return { data: lignes, error: null };
     }
   }
 }

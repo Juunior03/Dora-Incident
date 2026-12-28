@@ -90,7 +90,7 @@ export default function ExportExcel({ annee, onFermer }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-labelledby="titre-export-excel">
+    <dialog open className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 m-0 h-full max-h-none w-full max-w-none border-0 text-inherit" aria-modal="true" aria-labelledby="titre-export-excel">
       <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl bg-white dark:bg-gray-900 p-6 shadow-xl">
         <h4 id="titre-export-excel" className="text-lg font-semibold">Exporter le registre {annee} en Excel</h4>
         <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
@@ -105,9 +105,9 @@ export default function ExportExcel({ annee, onFermer }) {
                 ? 'border-indigo-400 bg-indigo-50/60 dark:border-indigo-600 dark:bg-indigo-900/20'
                 : 'border-gray-200 dark:border-gray-700 hover:border-gray-300'}`}>
                 <input type="radio" name="format-excel" checked={format === f.valeur} onChange={() => changerFormat(f.valeur)} className="mt-0.5" />
-                <span>
-                  <span className="block font-medium">{f.titre}</span>
-                  <span className="block text-xs text-gray-500 dark:text-gray-400 mt-0.5">{f.aide}</span>
+                <span className="font-medium">
+                  {f.titre}
+                  <span className="block font-normal text-xs text-gray-500 dark:text-gray-400 mt-0.5">{f.aide}</span>
                 </span>
               </label>
             ))}
@@ -121,7 +121,7 @@ export default function ExportExcel({ annee, onFermer }) {
             <>
               <label className="flex items-center gap-2 py-1.5 text-sm font-medium cursor-pointer border-b border-gray-200 dark:border-gray-700 mb-1">
                 <input ref={refTout} type="checkbox" checked={tout} onChange={() => setChoix(tout ? [] : null)} />
-                Tout le registre
+                <span>Tout le registre</span>
               </label>
               <ul className="list-none p-0 m-0 grid sm:grid-cols-2 gap-x-6">
                 {onglets.map((o) => (
@@ -155,7 +155,7 @@ export default function ExportExcel({ annee, onFermer }) {
           </div>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }
 

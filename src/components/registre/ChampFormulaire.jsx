@@ -2,6 +2,9 @@
 import PropTypes from 'prop-types';
 import { inputClasses } from './formulaire';
 
+// Type HTML du champ de saisie libre
+const typeDeSaisie = (type) => (['date', 'number'].includes(type) ? type : 'text');
+
 export default function Champ({ field, value, onChange, disabled, fkOptions, aCorriger }) {
   const id = `ri-${field.name}`;
   // Champ à compléter ou corriger pour résoudre l'anomalie ouverte depuis le rapport
@@ -41,7 +44,7 @@ export default function Champ({ field, value, onChange, disabled, fkOptions, aCo
     control = (
       <>
         <input id={id} list={listId} value={value} onChange={(e) => onChange(e.target.value)}
-          type={field.type === 'date' ? 'date' : field.type === 'number' ? 'number' : 'text'}
+          type={typeDeSaisie(field.type)}
           step={field.type === 'number' ? 'any' : undefined}
           className={classes} disabled={disabled} />
         {field.suggestions && (
