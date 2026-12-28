@@ -735,10 +735,14 @@ export default function RegistreInformation({ roleRegistre }) {
     globalThis.addEventListener('popstate', suivre);
     return () => globalThis.removeEventListener('popstate', suivre);
   }, []);
-  const ouvrirRegistre = (a) => {
-    globalThis.history.pushState(null, '', `#registre/${a}/${active}`);
+  // Ouverture d'un registre : sur l'écran demandé, sinon sur le dernier tableau consulté
+  // (l'export ne s'ouvre que depuis le menu « ⋯ » de la liste des registres)
+  const ouvrirRegistre = (a, cle = null) => {
+    const ecran = cle ?? (active === EXPORT ? SECTIONS[0].key : active);
+    globalThis.history.pushState(null, '', `#registre/${a}/${ecran}`);
     setAnomalieCible(null);
     setLigneCible(null);
+    setActive(ecran);
     setAnnee(a);
   };
   const ouvrirNote = (n) => {
@@ -887,7 +891,7 @@ export default function RegistreInformation({ roleRegistre }) {
         )}
         {vueListe === 'registres' && (
           <ListeRegistres annees={annees} gestionnaire={gestionnaire} onOuvrir={ouvrirRegistre}
-            onCreer={creerAnnee} onCloturer={cloturerAnnee} onRouvrir={rouvrirAnnee} />
+            onExporter={(a) => ouvrirRegistre(a, EXPORT)} onCreer={creerAnnee} onCloturer={cloturerAnnee} onRouvrir={rouvrirAnnee} />
         )}
       </div>
     );
@@ -928,15 +932,6 @@ export default function RegistreInformation({ roleRegistre }) {
             }`}
           >
             Rapport d'anomalies
-          </button>
-          <button
-            type="button"
-            onClick={() => ouvrirSection(EXPORT)}
-            className={`w-full text-left px-3 py-2 mb-3 rounded-lg text-sm font-medium transition-colors ${
-              active === EXPORT ? 'bg-indigo-600 text-white' : 'bg-indigo-50 dark:bg-indigo-900/30 hover:bg-indigo-100'
-            }`}
-          >
-            Exporter pour l'ACPR
           </button>
           <button
             type="button"
