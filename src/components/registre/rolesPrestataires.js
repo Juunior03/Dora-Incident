@@ -24,7 +24,8 @@ export async function chargerRolesPrestataires(annee, prestataires) {
     chargerTout('ri_sous_traitance', annee),
   ]);
   const directs = new Set((services.data || []).map((s) => s.prestataire_id));
-  const sousTraitants = new Set((sousTraitance.data || []).flatMap((t) => [t.prestataire_id, t.destinataire_id]));
+  // B_05.02.0030 (« Sous-traitant ») uniquement : B_05.02.0060 désigne celui qui sous-traite, pas un sous-traitant
+  const sousTraitants = new Set((sousTraitance.data || []).map((t) => t.prestataire_id));
   const filiales = new Map();
   for (const p of prestataires) {
     if (p.mere_ultime_id && p.mere_ultime_id !== p.id) {
